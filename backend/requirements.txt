@@ -1,0 +1,5 @@
+openai
+google-generativeai
+python-dotenv
+Pillow
+# Add other backend Python dependencies here if known 

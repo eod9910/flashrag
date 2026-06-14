@@ -1,0 +1,18 @@
+{
+  "watch": [
+    "*.js",
+    "config/**/*.js",
+    "controllers/**/*.js",
+    "middleware/**/*.js",
+    "models/**/*.js",
+    "routes/**/*.js",
+    "services/**/*.js"
+  ],
+  "ignore": [
+    "data/**",
+    "node_modules/**",
+    "*.log"
+  ],
+  "ext": "js,json"
+}
+

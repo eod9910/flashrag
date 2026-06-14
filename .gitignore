@@ -1,0 +1,46 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/node_modules
+**/node_modules/
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# env files
+.env*
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+# FlashRAG temporary files
+.flashrag-jobs
+.flashrag-pids.json
+logs/
+
+# Python virtual environments and build artifacts
+**/venv/
+**/.venv/
+*.pyc
+__pycache__/
+
+# Large/generated local data artifacts
+backend/data/documents/uploads/
+backend/docling-service/venv/
+backend/data/
+backend/ink-recognizer/bin/
+backend/ink-recognizer/obj/
