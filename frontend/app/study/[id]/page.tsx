@@ -9,8 +9,9 @@ import { Progress } from "@/components/ui/progress"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ArrowLeft, ArrowRight, Check, Pencil, Rotate3dIcon as Rotate, ThumbsDown, ThumbsUp } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
+import { WRITING_CURSOR } from "@/lib/writing-cursor"
 
-export default function StudyPage({ params }: { params: { id: string } }) {
+export default function StudyPage() {
   const [flipped, setFlipped] = useState(false)
   const [currentCardIndex, setCurrentCardIndex] = useState(0)
   const [isDrawing, setIsDrawing] = useState(false)
@@ -223,7 +224,8 @@ export default function StudyPage({ params }: { params: { id: string } }) {
                     onTouchStart={startDrawing}
                     onTouchMove={draw}
                     onTouchEnd={stopDrawing}
-                    className="absolute inset-0 w-full h-full border-b cursor-crosshair touch-none"
+                    className="absolute inset-0 w-full h-full border-b touch-none"
+                    style={{ cursor: WRITING_CURSOR }}
                   />
                 </div>
                 <div className="p-4 flex justify-between">

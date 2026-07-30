@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useRef, useState, useCallback, useEffect } from 'react';
+import React, { useRef, useState, useCallback, useEffect, useMemo } from 'react';
 import getStroke from 'perfect-freehand';
 import { Button } from '@/components/ui/button';
 import { Check, Eraser, RotateCw, Undo2 } from 'lucide-react';
+import { WRITING_CURSOR } from '@/lib/writing-cursor';
 
 /**
  * Options for perfect-freehand stroke generation
@@ -89,60 +90,136 @@ export default function PerfectFreehandCanvas({
     }
   }, [width, height]);
 
-  // Get pointer coordinates relative to SVG
-  const getPointerPosition = useCallback((e: React.PointerEvent): Point => {
-    const svg = svgRef.current;
-    if (!svg) return { x: 0, y: 0, pressure: 0.5 };
+  // Cached while a stroke is in progress. Calling getBoundingClientRect on
+  // every pointer move forces a synchronous layout.
+  const rectRef = useRef<DOMRect | null>(null);
 
-    const rect = svg.getBoundingClientRect();
+  // Points are accumulated here and flushed to state once per animation frame.
+  // A stylus reports far faster than the screen refreshes, so re-rendering per
+  // event meant recomputing the whole stroke outline several times per frame.
+  const pointsRef = useRef<Point[]>([]);
+  const frameRef = useRef<number | null>(null);
+
+  // Get pointer coordinates relative to SVG
+  const getPointerPosition = useCallback((clientX: number, clientY: number, pressure: number): Point => {
+    const rect = rectRef.current ?? svgRef.current?.getBoundingClientRect();
+    if (!rect) return { x: 0, y: 0, pressure };
+
     const scaleX = width / rect.width;
     const scaleY = height / rect.height;
 
     return {
-      x: (e.clientX - rect.left) * scaleX,
-      y: (e.clientY - rect.top) * scaleY,
-      pressure: e.pressure || 0.5, // Use pressure from stylus, default to 0.5
+      x: (clientX - rect.left) * scaleX,
+      y: (clientY - rect.top) * scaleY,
+      pressure: pressure || 0.5, // Use pressure from stylus, default to 0.5
     };
   }, [width, height]);
 
   // Start drawing
   const handlePointerDown = useCallback((e: React.PointerEvent) => {
     e.preventDefault();
-    
-    // Capture pointer to track even outside element
-    (e.target as Element).setPointerCapture(e.pointerId);
-    
-    const point = getPointerPosition(e);
+
+    // Capture on the SVG itself, never on e.target. e.target is whichever
+    // <path> happens to be under the pen, and those paths are replaced whenever
+    // a stroke is committed, undone or cleared. Capturing one leaves the capture
+    // attached to an element that gets detached mid-gesture, which both throws on
+    // release and leaves the browser showing a stale cursor.
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Capture is an optimisation for tracking outside the element; drawing
+      // still works without it.
+    }
+
+    rectRef.current = e.currentTarget.getBoundingClientRect();
+
+    const point = getPointerPosition(e.clientX, e.clientY, e.pressure);
+    pointsRef.current = [point];
     setCurrentStroke([point]);
     setIsDrawing(true);
     setHasContent(true);
   }, [getPointerPosition]);
 
+  const flushPoints = useCallback(() => {
+    frameRef.current = null;
+    setCurrentStroke(pointsRef.current.slice());
+  }, []);
+
   // Continue drawing
   const handlePointerMove = useCallback((e: React.PointerEvent) => {
-    if (!isDrawing || !currentStroke) return;
-    
+    if (!isDrawing) return;
+
     e.preventDefault();
-    const point = getPointerPosition(e);
-    
-    setCurrentStroke(prev => prev ? [...prev, point] : [point]);
-  }, [isDrawing, currentStroke, getPointerPosition]);
+
+    // Coalesced events give every sample the device reported since the last
+    // frame, so throttling to a frame costs no fidelity in the captured stroke.
+    const native = e.nativeEvent;
+    const samples: Array<{ clientX: number; clientY: number; pressure: number }> =
+      typeof native.getCoalescedEvents === 'function' && native.getCoalescedEvents().length
+        ? native.getCoalescedEvents()
+        : [e];
+
+    for (const sample of samples) {
+      pointsRef.current.push(
+        getPointerPosition(sample.clientX, sample.clientY, sample.pressure)
+      );
+    }
+
+    if (frameRef.current === null) {
+      frameRef.current = requestAnimationFrame(flushPoints);
+    }
+  }, [isDrawing, getPointerPosition, flushPoints]);
 
   // End drawing
   const handlePointerUp = useCallback((e: React.PointerEvent) => {
-    if (!isDrawing || !currentStroke) return;
-    
+    if (!isDrawing) return;
+
     e.preventDefault();
-    (e.target as Element).releasePointerCapture(e.pointerId);
-    
-    // Save the completed stroke
-    setStrokes(prev => [...prev, { points: currentStroke, color: lineColor }]);
+
+    if (frameRef.current !== null) {
+      cancelAnimationFrame(frameRef.current);
+      frameRef.current = null;
+    }
+
+    // Commit the stroke before touching pointer capture. Releasing can throw,
+    // and losing what was just written to a cleanup error is the worst possible
+    // failure for a writing surface.
+    const points = pointsRef.current;
+    if (points.length > 0) {
+      setStrokes(prev => [...prev, { points, color: lineColor }]);
+    }
+    pointsRef.current = [];
+    rectRef.current = null;
     setCurrentStroke(null);
     setIsDrawing(false);
-  }, [isDrawing, currentStroke, lineColor]);
+
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Already released, or never captured.
+    }
+  }, [isDrawing, lineColor]);
+
+  const handlePointerLeave = useCallback((e: React.PointerEvent) => {
+    // While the pointer is captured the stroke legitimately continues outside
+    // the element, so ending it here would clip anything written near an edge.
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    handlePointerUp(e);
+  }, [handlePointerUp]);
+
+  useEffect(() => () => {
+    if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+  }, []);
 
   // Clear canvas
   const clearCanvas = useCallback(() => {
+    if (frameRef.current !== null) {
+      cancelAnimationFrame(frameRef.current);
+      frameRef.current = null;
+    }
+    pointsRef.current = [];
     setStrokes([]);
     setCurrentStroke(null);
     setHasContent(false);
@@ -190,20 +267,28 @@ export default function PerfectFreehandCanvas({
   }, [hasContent, onCapture, backgroundColor, width, height]);
 
   // Generate path data for a stroke
-  const getStrokePath = useCallback((points: Point[], color: string) => {
+  const getStrokePath = useCallback((points: Point[], color: string, key: string | number) => {
     const strokePoints = points.map(p => [p.x, p.y, p.pressure || 0.5]);
     const outlinePoints = getStroke(strokePoints, STROKE_OPTIONS);
     const pathData = getSvgPathFromStroke(outlinePoints);
     
     return (
       <path
-        key={Math.random()}
+        key={key}
         d={pathData}
         fill={color}
         stroke="none"
       />
     );
   }, []);
+
+  // Finished strokes only change when a stroke is added, undone or cleared.
+  // Without this they were re-outlined on every frame of the stroke in progress,
+  // so writing got slower the more had already been written.
+  const completedStrokes = useMemo(
+    () => strokes.map((stroke, i) => getStrokePath(stroke.points, stroke.color, i)),
+    [strokes, getStrokePath]
+  );
 
   return (
     <div className={`flex flex-col gap-4 ${className}`}>
@@ -218,30 +303,27 @@ export default function PerfectFreehandCanvas({
         <svg
           ref={svgRef}
           viewBox={`0 0 ${width} ${height}`}
-          className="absolute inset-0 w-full h-full cursor-crosshair"
+          className="absolute inset-0 w-full h-full"
           style={{ 
             backgroundColor,
             touchAction: 'none',
+            // Inline rather than a utility class so the writing cursor is correct
+            // on first paint, before the route's stylesheet has loaded.
+            cursor: WRITING_CURSOR,
           }}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
-          onPointerLeave={handlePointerUp}
+          onPointerLeave={handlePointerLeave}
           onPointerCancel={handlePointerUp}
         >
           {/* Render completed strokes */}
-          {strokes.map((stroke, i) => (
-            <g key={i}>
-              {getStrokePath(stroke.points, stroke.color)}
-            </g>
-          ))}
+          {completedStrokes}
           
           {/* Render current stroke being drawn */}
-          {currentStroke && currentStroke.length > 0 && (
-            <g>
-              {getStrokePath(currentStroke, lineColor)}
-            </g>
-          )}
+          {currentStroke && currentStroke.length > 0 &&
+            getStrokePath(currentStroke, lineColor, 'current')
+          }
         </svg>
         
         {/* Hidden canvas for capturing as image */}

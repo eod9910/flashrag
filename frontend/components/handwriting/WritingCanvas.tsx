@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useRef, useState, useCallback, useEffect } from 'react';
+import React, { useRef, useState, useCallback, useEffect, useMemo, forwardRef, useImperativeHandle } from 'react';
 import getStroke from 'perfect-freehand';
 import { Button } from '@/components/ui/button';
 import { Check, Eraser, RotateCw, Undo2, Pen } from 'lucide-react';
+import { WRITING_CURSOR } from '@/lib/writing-cursor';
 
 /**
  * Options for perfect-freehand stroke generation
@@ -67,11 +68,21 @@ function getSvgPathFromStroke(stroke: number[][]): string {
   return d.join(' ');
 }
 
+export interface WritingCanvasHandle {
+  clear: () => void;
+}
+
 /**
  * WritingCanvas - A canvas optimized for handwriting with stylus/tablet
  * Uses perfect-freehand for natural, pressure-sensitive strokes
+ *
+ * Callers that need to reset between prompts should hold a ref and call
+ * `clear()` rather than remounting via a changing `key`. Remounting replaces
+ * the DOM element under a stationary pointer, and the browser will not
+ * recompute the cursor until the pointer crosses an element boundary - which
+ * leaves the writing surface showing an arrow until you move off it and back.
  */
-export default function WritingCanvas({
+const WritingCanvas = forwardRef<WritingCanvasHandle, WritingCanvasProps>(function WritingCanvas({
   width = 800,
   height = 400,
   lineWidth = 6,
@@ -80,7 +91,7 @@ export default function WritingCanvas({
   onCapture,
   className = '',
   showSizeControls = false,
-}: WritingCanvasProps) {
+}: WritingCanvasProps, ref) {
   const svgRef = useRef<SVGSVGElement>(null);
   const captureCanvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -107,25 +118,30 @@ export default function WritingCanvas({
     }
   }, [width, height]);
 
+  // Cached while a stroke is in progress. Calling getBoundingClientRect on
+  // every pointer move forces a layout, which is one of the things that made
+  // writing stall.
+  const rectRef = useRef<DOMRect | null>(null);
+
+  // Points are accumulated here and flushed to state once per animation frame.
+  // A stylus reports far faster than the screen refreshes, so re-rendering per
+  // event meant recomputing the whole stroke outline several times per frame.
+  const pointsRef = useRef<Point[]>([]);
+  const frameRef = useRef<number | null>(null);
+
   // Get pointer coordinates relative to SVG
-  const getPointerPosition = useCallback((e: React.PointerEvent): Point => {
-    // Use currentTarget (the SVG element) to get accurate bounding rect
-    // This works correctly regardless of sidebar state
-    const target = e.currentTarget as SVGSVGElement;
-    const rect = target.getBoundingClientRect();
-    
-    // Calculate position relative to SVG using viewport coordinates
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    
+  const getPointerPosition = useCallback((clientX: number, clientY: number, pressure: number): Point => {
+    const rect = rectRef.current ?? svgRef.current?.getBoundingClientRect();
+    if (!rect) return { x: 0, y: 0, pressure };
+
     // Scale from screen coordinates to viewBox coordinates
     const scaleX = width / rect.width;
     const scaleY = height / rect.height;
 
     return {
-      x: x * scaleX,
-      y: y * scaleY,
-      pressure: e.pressure || 0.5,
+      x: (clientX - rect.left) * scaleX,
+      y: (clientY - rect.top) * scaleY,
+      pressure: pressure || 0.5,
     };
   }, [width, height]);
 
@@ -133,48 +149,116 @@ export default function WritingCanvas({
   const handlePointerDown = useCallback((e: React.PointerEvent) => {
     e.preventDefault();
 
-    // Capture pointer to track even outside element
-    (e.target as Element).setPointerCapture(e.pointerId);
+    // Capture on the SVG itself, never on e.target. e.target is whichever
+    // <path> happens to be under the pen, and those are removed on clear or
+    // undo - capturing on one means the matching release later throws.
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Capture is an optimisation for tracking outside the element; drawing
+      // still works without it.
+    }
 
-    const point = getPointerPosition(e);
+    rectRef.current = e.currentTarget.getBoundingClientRect();
+
+    const point = getPointerPosition(e.clientX, e.clientY, e.pressure);
+    pointsRef.current = [point];
     setCurrentStroke([point]);
     setIsDrawing(true);
     setHasContent(true);
   }, [getPointerPosition]);
 
+  const flushPoints = useCallback(() => {
+    frameRef.current = null;
+    setCurrentStroke(pointsRef.current.slice());
+  }, []);
+
   // Continue drawing
   const handlePointerMove = useCallback((e: React.PointerEvent) => {
-    if (!isDrawing || !currentStroke) return;
+    if (!isDrawing) return;
 
     e.preventDefault();
-    const point = getPointerPosition(e);
 
-    setCurrentStroke(prev => prev ? [...prev, point] : [point]);
-  }, [isDrawing, currentStroke, getPointerPosition]);
+    // Coalesced events give every sample the device reported since the last
+    // frame, so throttling to a frame costs no fidelity in the captured stroke.
+    const native = e.nativeEvent;
+    const events: Array<{ clientX: number; clientY: number; pressure: number }> =
+      typeof native.getCoalescedEvents === 'function' && native.getCoalescedEvents().length
+        ? native.getCoalescedEvents()
+        : [e];
+
+    for (const sample of events) {
+      pointsRef.current.push(
+        getPointerPosition(sample.clientX, sample.clientY, sample.pressure)
+      );
+    }
+
+    if (frameRef.current === null) {
+      frameRef.current = requestAnimationFrame(flushPoints);
+    }
+  }, [isDrawing, getPointerPosition, flushPoints]);
 
   // End drawing
   const handlePointerUp = useCallback((e: React.PointerEvent) => {
-    if (!isDrawing || !currentStroke) return;
+    if (!isDrawing) return;
 
     e.preventDefault();
-    (e.target as Element).releasePointerCapture(e.pointerId);
 
-    // Save the completed stroke
-    setStrokes(prev => [...prev, { 
-      points: currentStroke, 
-      color: currentColor,
-      size: currentSize 
-    }]);
+    if (frameRef.current !== null) {
+      cancelAnimationFrame(frameRef.current);
+      frameRef.current = null;
+    }
+
+    // Commit the stroke before touching pointer capture. Releasing can throw,
+    // and losing what the student just wrote to a cleanup error is the worst
+    // possible failure for a writing surface.
+    const points = pointsRef.current;
+    if (points.length > 0) {
+      setStrokes(prev => [...prev, {
+        points,
+        color: currentColor,
+        size: currentSize
+      }]);
+    }
+    pointsRef.current = [];
+    rectRef.current = null;
     setCurrentStroke(null);
     setIsDrawing(false);
-  }, [isDrawing, currentStroke, currentColor, currentSize]);
+
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Already released, or never captured.
+    }
+  }, [isDrawing, currentColor, currentSize]);
+
+  const handlePointerLeave = useCallback((e: React.PointerEvent) => {
+    // While the pointer is captured the stroke legitimately continues outside
+    // the element, so ending it here would clip anything written near an edge.
+    // Only treat leaving as the end of a stroke when capture was not granted.
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    handlePointerUp(e);
+  }, [handlePointerUp]);
+
+  useEffect(() => () => {
+    if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+  }, []);
 
   // Clear canvas
   const clearCanvas = useCallback(() => {
+    if (frameRef.current !== null) {
+      cancelAnimationFrame(frameRef.current);
+      frameRef.current = null;
+    }
+    pointsRef.current = [];
     setStrokes([]);
     setCurrentStroke(null);
     setHasContent(false);
   }, []);
+
+  useImperativeHandle(ref, () => ({ clear: clearCanvas }), [clearCanvas]);
 
   // Undo last stroke
   const undoLastStroke = useCallback(() => {
@@ -234,6 +318,14 @@ export default function WritingCanvas({
     );
   }, []);
 
+  // Finished strokes only change when a stroke is added, undone or cleared.
+  // Without this they were re-outlined on every frame of the stroke in
+  // progress, so writing got slower the more you had already written.
+  const completedStrokes = useMemo(
+    () => strokes.map((stroke, i) => renderStroke(stroke.points, stroke.color, stroke.size, i)),
+    [strokes, renderStroke]
+  );
+
   return (
     <div className={`flex flex-col gap-4 ${className}`}>
       {/* Size controls (optional) */}
@@ -260,24 +352,28 @@ export default function WritingCanvas({
           aspectRatio: `${width}/${height}`,
           maxWidth: '100%',
           touchAction: 'none', // Prevent browser gestures
+          // Inline rather than a utility class so the writing cursor is correct
+          // on first paint, before the route's stylesheet has loaded.
+          cursor: WRITING_CURSOR,
         }}
       >
         <svg
           ref={svgRef}
           viewBox={`0 0 ${width} ${height}`}
-          className="absolute inset-0 w-full h-full cursor-crosshair"
+          className="absolute inset-0 w-full h-full"
           style={{
             backgroundColor,
             touchAction: 'none',
+            cursor: WRITING_CURSOR,
           }}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
-          onPointerLeave={handlePointerUp}
+          onPointerLeave={handlePointerLeave}
           onPointerCancel={handlePointerUp}
         >
           {/* Render completed strokes */}
-          {strokes.map((stroke, i) => renderStroke(stroke.points, stroke.color, stroke.size, i))}
+          {completedStrokes}
 
           {/* Render current stroke being drawn */}
           {currentStroke && currentStroke.length > 0 && 
@@ -330,4 +426,6 @@ export default function WritingCanvas({
       </div>
     </div>
   );
-}
+});
+
+export default WritingCanvas;

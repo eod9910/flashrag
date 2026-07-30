@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useRef, useState, useCallback, useEffect } from 'react';
+import React, { useRef, useState, useCallback, useEffect, useMemo, forwardRef, useImperativeHandle } from 'react';
 import getStroke from 'perfect-freehand';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Trash2, Undo2, Redo2, SendIcon, Pen } from 'lucide-react';
 import { useCalculatorApi, CalculationResult } from '@/lib/calculator-api';
 import { cn } from '@/lib/utils';
+import { WRITING_CURSOR } from '@/lib/writing-cursor';
 
 /**
  * Options for perfect-freehand stroke generation
@@ -43,6 +44,13 @@ interface Stroke {
 interface DrawingCanvasProps {
   onCalculationResult?: (result: CalculationResult | null, strokes?: Stroke[]) => void;
   className?: string;
+  canvasHeight?: number;
+  actionLabel?: string;
+  showAction?: boolean;
+}
+
+export interface DrawingCanvasHandle {
+  clear: () => void;
 }
 
 /**
@@ -64,7 +72,10 @@ function getSvgPathFromStroke(stroke: number[][]): string {
   return d.join(' ');
 }
 
-export function DrawingCanvas({ onCalculationResult, className }: DrawingCanvasProps) {
+export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>(function DrawingCanvas(
+  { onCalculationResult, className, canvasHeight = 300, actionLabel = "Calculate", showAction = true },
+  ref
+) {
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const captureCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -94,7 +105,7 @@ export function DrawingCanvas({ onCalculationResult, className }: DrawingCanvasP
         const rect = containerRef.current.getBoundingClientRect();
         setDimensions({
           width: Math.floor(rect.width) || 800,
-          height: 300
+          height: canvasHeight
         });
       }
     };
@@ -102,7 +113,7 @@ export function DrawingCanvas({ onCalculationResult, className }: DrawingCanvasP
     updateDimensions();
     window.addEventListener('resize', updateDimensions);
     return () => window.removeEventListener('resize', updateDimensions);
-  }, []);
+  }, [canvasHeight]);
 
   // Initialize capture canvas
   useEffect(() => {
@@ -113,25 +124,31 @@ export function DrawingCanvas({ onCalculationResult, className }: DrawingCanvasP
     }
   }, [dimensions]);
 
+  // Cached while a stroke is in progress. Calling getBoundingClientRect on
+  // every pointer move forces a synchronous layout, which is one of the things
+  // that made writing stall.
+  const rectRef = useRef<DOMRect | null>(null);
+
+  // Points are accumulated here and flushed to state once per animation frame.
+  // A stylus reports far faster than the screen refreshes, so re-rendering per
+  // event meant recomputing the whole stroke outline several times per frame
+  // and throwing most of that work away.
+  const pointsRef = useRef<Point[]>([]);
+  const frameRef = useRef<number | null>(null);
+
   // Get pointer coordinates relative to SVG
-  const getPointerPosition = useCallback((e: React.PointerEvent): Point => {
-    // Use currentTarget (the SVG element) to get accurate bounding rect
-    // This works correctly regardless of sidebar state
-    const target = e.currentTarget as SVGSVGElement;
-    const rect = target.getBoundingClientRect();
-    
-    // Calculate position relative to SVG using viewport coordinates
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    
+  const getPointerPosition = useCallback((clientX: number, clientY: number, pressure: number): Point => {
+    const rect = rectRef.current ?? svgRef.current?.getBoundingClientRect();
+    if (!rect) return { x: 0, y: 0, pressure };
+
     // Scale from screen coordinates to viewBox coordinates
     const scaleX = dimensions.width / rect.width;
     const scaleY = dimensions.height / rect.height;
 
     return {
-      x: x * scaleX,
-      y: y * scaleY,
-      pressure: e.pressure || 0.5,
+      x: (clientX - rect.left) * scaleX,
+      y: (clientY - rect.top) * scaleY,
+      pressure: pressure || 0.5,
     };
   }, [dimensions]);
 
@@ -140,49 +157,121 @@ export function DrawingCanvas({ onCalculationResult, className }: DrawingCanvasP
     if (isCalculating) return;
     e.preventDefault();
 
-    (e.target as Element).setPointerCapture(e.pointerId);
+    // Capture on the SVG itself, never on e.target. e.target is whichever
+    // <path> happens to be under the pen, and those paths are replaced whenever
+    // a stroke is committed, undone or cleared. Capturing one of them leaves the
+    // capture attached to an element that gets detached mid-gesture, which both
+    // throws on release and leaves the browser showing a stale cursor until the
+    // pointer moves far enough to force a fresh hit test.
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Capture is an optimisation for tracking outside the element; drawing
+      // still works without it.
+    }
 
-    const point = getPointerPosition(e);
+    rectRef.current = e.currentTarget.getBoundingClientRect();
+
+    const point = getPointerPosition(e.clientX, e.clientY, e.pressure);
+    pointsRef.current = [point];
     setCurrentStroke([point]);
     setIsDrawing(true);
   }, [getPointerPosition, isCalculating]);
 
+  const flushPoints = useCallback(() => {
+    frameRef.current = null;
+    setCurrentStroke(pointsRef.current.slice());
+  }, []);
+
   // Continue drawing
   const handlePointerMove = useCallback((e: React.PointerEvent) => {
-    if (!isDrawing || !currentStroke || isCalculating) return;
+    if (!isDrawing || isCalculating) return;
 
     e.preventDefault();
-    const point = getPointerPosition(e);
 
-    setCurrentStroke(prev => prev ? [...prev, point] : [point]);
-  }, [isDrawing, currentStroke, getPointerPosition, isCalculating]);
+    // Coalesced events give every sample the device reported since the last
+    // frame, so throttling to a frame costs no fidelity in the captured stroke.
+    const native = e.nativeEvent;
+    const samples: Array<{ clientX: number; clientY: number; pressure: number }> =
+      typeof native.getCoalescedEvents === 'function' && native.getCoalescedEvents().length
+        ? native.getCoalescedEvents()
+        : [e];
+
+    for (const sample of samples) {
+      pointsRef.current.push(
+        getPointerPosition(sample.clientX, sample.clientY, sample.pressure)
+      );
+    }
+
+    if (frameRef.current === null) {
+      frameRef.current = requestAnimationFrame(flushPoints);
+    }
+  }, [isDrawing, isCalculating, getPointerPosition, flushPoints]);
 
   // End drawing
   const handlePointerUp = useCallback((e: React.PointerEvent) => {
-    if (!isDrawing || !currentStroke || isCalculating) return;
+    if (!isDrawing || isCalculating) return;
 
     e.preventDefault();
-    (e.target as Element).releasePointerCapture(e.pointerId);
 
-    // Save the completed stroke
-    const newStroke = { points: currentStroke, color: '#000000', size: currentSize };
-    const newStrokes = [...strokes, newStroke];
-    
-    setStrokes(newStrokes);
+    if (frameRef.current !== null) {
+      cancelAnimationFrame(frameRef.current);
+      frameRef.current = null;
+    }
+
+    // Commit the stroke before touching pointer capture. Releasing can throw,
+    // and losing what was just written to a cleanup error is the worst possible
+    // failure for a writing surface.
+    const points = pointsRef.current;
+    if (points.length > 0) {
+      const newStroke = { points, color: '#000000', size: currentSize };
+      const newStrokes = [...strokes, newStroke];
+
+      setStrokes(newStrokes);
+
+      // Update history for undo/redo
+      const newHistory = strokeHistory.slice(0, historyIndex + 1);
+      newHistory.push(newStrokes);
+      setStrokeHistory(newHistory);
+      setHistoryIndex(newHistory.length - 1);
+    }
+
+    pointsRef.current = [];
+    rectRef.current = null;
     setCurrentStroke(null);
     setIsDrawing(false);
 
-    // Update history for undo/redo
-    const newHistory = strokeHistory.slice(0, historyIndex + 1);
-    newHistory.push(newStrokes);
-    setStrokeHistory(newHistory);
-    setHistoryIndex(newHistory.length - 1);
-  }, [isDrawing, currentStroke, strokes, strokeHistory, historyIndex, currentSize, isCalculating]);
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Already released, or never captured.
+    }
+  }, [isDrawing, strokes, strokeHistory, historyIndex, currentSize, isCalculating]);
+
+  const handlePointerLeave = useCallback((e: React.PointerEvent) => {
+    // While the pointer is captured the stroke legitimately continues outside
+    // the element, so ending it here would clip anything written near an edge.
+    // Only treat leaving as the end of a stroke when capture was not granted.
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    handlePointerUp(e);
+  }, [handlePointerUp]);
+
+  useEffect(() => () => {
+    if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+  }, []);
 
   // Clear canvas
   const clearCanvas = useCallback(() => {
     if (isCalculating) return;
-    
+
+    if (frameRef.current !== null) {
+      cancelAnimationFrame(frameRef.current);
+      frameRef.current = null;
+    }
+    pointsRef.current = [];
+
     setStrokes([]);
     setCurrentStroke(null);
     
@@ -192,6 +281,10 @@ export function DrawingCanvas({ onCalculationResult, className }: DrawingCanvasP
     setStrokeHistory(newHistory);
     setHistoryIndex(newHistory.length - 1);
   }, [strokeHistory, historyIndex, isCalculating]);
+
+  useImperativeHandle(ref, () => ({
+    clear: clearCanvas,
+  }), [clearCanvas]);
 
   // Undo
   const undo = useCallback(() => {
@@ -226,6 +319,7 @@ export function DrawingCanvas({ onCalculationResult, className }: DrawingCanvasP
       }
     } catch (error) {
       console.error('Error calculating expression:', error);
+      onCalculationResult?.(null, strokes);
     } finally {
       setIsCalculating(false);
     }
@@ -246,6 +340,14 @@ export function DrawingCanvas({ onCalculationResult, className }: DrawingCanvasP
       />
     );
   }, []);
+
+  // Finished strokes only change when a stroke is added, undone or cleared.
+  // Without this they were re-outlined on every frame of the stroke in progress,
+  // so writing got slower the more had already been written.
+  const completedStrokes = useMemo(
+    () => strokes.map((stroke, i) => renderStroke(stroke.points, stroke.color, stroke.size, i)),
+    [strokes, renderStroke]
+  );
 
   return (
     <Card className={cn("p-2", className)}>
@@ -297,23 +399,27 @@ export function DrawingCanvas({ onCalculationResult, className }: DrawingCanvasP
           <Trash2 size={16} />
         </Button>
 
-        <div className="flex-grow" />
+        {showAction && (
+          <>
+            <div className="flex-grow" />
 
-        <Button
-          onClick={handleCalculate}
-          disabled={strokes.length === 0 || isCalculating}
-          className="flex items-center gap-2"
-        >
-          {isCalculating ? "Processing..." : "Calculate"}
-          <SendIcon size={16} />
-        </Button>
+            <Button
+              onClick={handleCalculate}
+              disabled={strokes.length === 0 || isCalculating}
+              className="flex items-center gap-2"
+            >
+              {isCalculating ? "Processing..." : actionLabel}
+              <SendIcon size={16} />
+            </Button>
+          </>
+        )}
       </div>
 
       {/* Canvas */}
       <div 
         ref={containerRef}
         className="relative bg-white border rounded-md overflow-hidden" 
-        style={{ height: "300px", touchAction: 'none' }}
+        style={{ height: `${canvasHeight}px`, touchAction: 'none' }}
       >
         <svg
           ref={svgRef}
@@ -322,8 +428,7 @@ export function DrawingCanvas({ onCalculationResult, className }: DrawingCanvasP
           style={{ 
             backgroundColor: '#ffffff', 
             touchAction: 'none',
-            // Custom crosshair cursor (black with white outline for visibility)
-            cursor: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cline x1='12' y1='0' x2='12' y2='24' stroke='white' stroke-width='3'/%3E%3Cline x1='0' y1='12' x2='24' y2='12' stroke='white' stroke-width='3'/%3E%3Cline x1='12' y1='0' x2='12' y2='24' stroke='black' stroke-width='1'/%3E%3Cline x1='0' y1='12' x2='24' y2='12' stroke='black' stroke-width='1'/%3E%3C/svg%3E") 12 12, crosshair`,
+            cursor: WRITING_CURSOR,
             // Force hardware acceleration for smoother tablet input
             transform: 'translateZ(0)',
             willChange: 'auto'
@@ -331,11 +436,11 @@ export function DrawingCanvas({ onCalculationResult, className }: DrawingCanvasP
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
-          onPointerLeave={handlePointerUp}
+          onPointerLeave={handlePointerLeave}
           onPointerCancel={handlePointerUp}
         >
           {/* Render completed strokes */}
-          {strokes.map((stroke, i) => renderStroke(stroke.points, stroke.color, stroke.size, i))}
+          {completedStrokes}
 
           {/* Render current stroke being drawn */}
           {currentStroke && currentStroke.length > 0 &&
@@ -363,6 +468,6 @@ export function DrawingCanvas({ onCalculationResult, className }: DrawingCanvasP
       </div>
     </Card>
   );
-}
+});
 
 export default DrawingCanvas;
