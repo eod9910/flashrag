@@ -194,7 +194,7 @@ function SidebarFolderItem({ folder, level = 0 }: SidebarFolderItemProps) {
             documents.map((doc) => (
               <Link
                 key={doc.id}
-                href={`/upload/study-materials?docId=${encodeURIComponent(doc.id)}`}
+                href={`/upload/documents/${encodeURIComponent(doc.id)}`}
                 className={cn(
                   "flex items-center gap-2 py-1 px-2 rounded-md text-sm transition-colors",
                   "hover:bg-accent hover:text-accent-foreground text-muted-foreground"

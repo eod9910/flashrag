@@ -3,13 +3,14 @@
  */
 
 import { NextResponse } from 'next/server';
+import { getBackendUrl } from '@/lib/api-config';
 
 export async function POST(request) {
   try {
     const body = await request.json();
     
     // Get the backend URL from environment variable or use a default
-    const backendUrl = process.env.BACKEND_URL || 'http://localhost:3001';
+    const backendUrl = getBackendUrl();
     
     // Forward the request to our backend
     const response = await fetch(`${backendUrl}/api/lightrag/query`, {

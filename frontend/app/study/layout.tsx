@@ -1,6 +1,6 @@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import Link from "next/link"
-import { BookOpen, PenTool, BarChart3, FolderOpen, Settings, BookMarked } from "lucide-react"
+import { BookOpen, BarChart3, FolderOpen, Settings, BookMarked } from "lucide-react"
 
 export const metadata = {
   title: "FlashRAG - Flashcard Module",
@@ -26,19 +26,17 @@ export default function StudyLayout({
                   </a>
                 </TabsTrigger>
               </Link>
-              <Link href="/study/flashcards" passHref legacyBehavior>
-                <TabsTrigger value="/study/flashcards" className="flex items-center gap-2" asChild>
+              {/*
+                Flashcards and Practice used to sit here, but neither answers
+                "which flashcards?" on its own: one dead-ended on "No Document
+                Selected" and the other quietly dealt three demo cards. Both are
+                reached from a subject or a document instead.
+              */}
+              <Link href="/study/subjects" passHref legacyBehavior>
+                <TabsTrigger value="/study/subjects" className="flex items-center gap-2" asChild>
                   <a className="data-[state=active]:text-primary">
                     <BookMarked className="h-4 w-4" />
-                    <span>Flashcards</span>
-                  </a>
-                </TabsTrigger>
-              </Link>
-              <Link href="/study/writing-mode" passHref legacyBehavior>
-                <TabsTrigger value="/study/writing-mode" className="flex items-center gap-2" asChild>
-                  <a className="data-[state=active]:text-primary">
-                    <PenTool className="h-4 w-4" />
-                    <span>Practice</span>
+                    <span>Subjects</span>
                   </a>
                 </TabsTrigger>
               </Link>

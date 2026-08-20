@@ -6,22 +6,20 @@ import Link from "next/link"
 import {
   BookMarked,
   RefreshCcw,
-  Search,
   Sparkles,
   ExternalLink,
   Trash2,
+  FileText,
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Skeleton } from "@/components/ui/skeleton"
 import { StudyMaterialsViewer } from "@/components/study-materials-viewer"
 
 export interface LibraryDocument {
@@ -37,10 +35,11 @@ export interface LibraryDocument {
 }
 
 export function StudyMaterialsWorkspace({ initialDocumentId }: { initialDocumentId?: string }) {
+  // The library is still fetched, but only to resolve the chosen document's
+  // title and status - not to offer a list to browse.
   const [libraryDocs, setLibraryDocs] = useState<LibraryDocument[]>([])
   const [isLoadingLibrary, setIsLoadingLibrary] = useState(false)
   const [libraryError, setLibraryError] = useState<string | null>(null)
-  const [searchQuery, setSearchQuery] = useState("")
 
   const [activeDocument, setActiveDocument] = useState<LibraryDocument | null>(null)
 
@@ -164,15 +163,6 @@ export function StudyMaterialsWorkspace({ initialDocumentId }: { initialDocument
     // intentionally do not include setActiveDocument in deps
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialDocumentId, libraryDocs])
-
-  const filteredDocuments = useMemo(() => {
-    return libraryDocs.filter((doc) => {
-      const title = doc.metadata?.suggestedTitle || doc.file_path
-      const q = searchQuery.trim().toLowerCase()
-      if (!q) return true
-      return title.toLowerCase().includes(q) || doc.id.toLowerCase().includes(q)
-    })
-  }, [libraryDocs, searchQuery])
 
   const checkStudyMaterialsExist = useCallback(async (docId: string) => {
     try {
@@ -800,84 +790,69 @@ export function StudyMaterialsWorkspace({ initialDocumentId }: { initialDocument
     <div className="container max-w-screen-xl mx-auto py-8">
       <div className="flex items-start justify-between gap-4 mb-6">
         <div>
-          <h1 className="text-3xl font-bold">Study Materials</h1>
+          <h1 className="text-3xl font-bold">
+            {activeDocument
+              ? activeDocument.metadata?.suggestedTitle || activeDocument.file_path
+              : "No document chosen"}
+          </h1>
           <p className="text-muted-foreground">
-            Pick any document from your library and view or generate study materials (synopsis + flashcards).
+            {activeDocument
+              ? "Read this document, and make flashcards and a synopsis from it."
+              : "Choose a document in the Library to work on."}
           </p>
         </div>
         <div className="flex gap-2">
           <Button variant="outline" onClick={fetchLibrary} disabled={isLoadingLibrary} title="Refresh library">
             <RefreshCcw className={isLoadingLibrary ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
           </Button>
+          {activeDocument && (
+            // The document itself, which nothing in the app could open before.
+            <Button asChild variant="outline">
+              <a
+                href={`/api/documents/${encodeURIComponent(activeDocument.id)}/content?format=original`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <FileText className="h-4 w-4 mr-2" />
+                Read document
+              </a>
+            </Button>
+          )}
           <Button asChild variant="outline">
-            <Link href="/upload">
+            <Link href="/upload/library">
               <ExternalLink className="h-4 w-4 mr-2" />
-              Back to Documents
+              Back to Library
             </Link>
           </Button>
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
-        {/* Left: document picker */}
-        <Card className="overflow-hidden">
-          <div className="p-4 border-b">
-            <div className="relative">
-              <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-              <Input
-                className="pl-9"
-                placeholder="Search by title or ID..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-            </div>
-          </div>
-          <ScrollArea className="h-[700px]">
-            {isLoadingLibrary && (
-              <div className="p-4 space-y-3">
-                <Skeleton className="h-10 w-full" />
-                <Skeleton className="h-10 w-full" />
-                <Skeleton className="h-10 w-full" />
-              </div>
-            )}
-            {libraryError && <div className="p-4 text-destructive">Error: {libraryError}</div>}
-            {!isLoadingLibrary && !libraryError && (
-              <div className="p-2">
-                {filteredDocuments.length === 0 ? (
-                  <div className="p-4 text-muted-foreground text-sm">No documents found.</div>
-                ) : (
-                  <div className="space-y-1">
-                    {filteredDocuments.map((doc) => {
-                      const title = doc.metadata?.suggestedTitle || doc.file_path
-                      const isActive = activeDocument?.id === doc.id
-                      const isReady = String(doc.status).toUpperCase() === "PROCESSED"
-                      return (
-                        <Button
-                          key={doc.id}
-                          variant={isActive ? "secondary" : "ghost"}
-                          className={`w-full justify-start h-auto py-2 px-3 text-left ${!isReady ? "opacity-70" : ""}`}
-                          onClick={() => setActiveDocument(doc)}
-                        >
-                          <div className="flex flex-col min-w-0">
-                            <span className="font-medium text-sm truncate">{title}</span>
-                            <span className="text-xs text-muted-foreground truncate">ID: {doc.id}</span>
-                            <span className="text-xs text-muted-foreground">Status: {doc.status}</span>
-                          </div>
-                        </Button>
-                      )
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-          </ScrollArea>
-        </Card>
-
-        {/* Right: settings + viewer */}
+      {/*
+        This page works on one document, chosen in the Library. It used to carry
+        its own searchable list of every document, which made it a second, worse
+        library: the same endpoint, a separate implementation, and two places to
+        answer "what have I uploaded". The Library is the index; this is where
+        you do the work on one entry in it.
+      */}
+      <div className="grid gap-6">
         <Card className="overflow-hidden">
           {!activeDocument ? (
-            <div className="p-8 text-muted-foreground">
-              Select a document from the left to view or generate study materials.
+            <div className="p-8 space-y-4">
+              <div className="text-muted-foreground">
+                {isLoadingLibrary
+                  ? "Loading…"
+                  : libraryError
+                    ? `Could not load the library: ${libraryError}`
+                    : initialDocumentId
+                      ? "That document is no longer in your library. Pick another one."
+                      : "No document chosen. Open one from the Library to generate or review its study materials."}
+              </div>
+              <Button asChild>
+                <Link href="/upload/library">
+                  <ExternalLink className="h-4 w-4 mr-2" />
+                  Go to the Library
+                </Link>
+              </Button>
             </div>
           ) : (
             <div className="flex flex-col">

@@ -7,6 +7,7 @@
 "use client";
 
 import { create } from "zustand";
+import { apiUrl } from "./api-config";
 import type { MonacoSnapshot, ExerciseInfo } from "./monaco-snapshot";
 import type { TestResult } from "./code-executor";
 import type { FeedbackResponse, GradingPayload } from "./grading-types";
@@ -199,7 +200,7 @@ export const useAITutorStore = create<AITutorState>((set, get) => ({
       };
       
       // Send to backend for grading
-      const response = await fetch('http://localhost:3001/api/code-grading/grade', {
+      const response = await fetch(apiUrl('/api/code-grading/grade'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -268,7 +269,7 @@ export const useAITutorStore = create<AITutorState>((set, get) => ({
         cursorRange: state.currentSnapshot.cursor
       };
       
-      const response = await fetch('http://localhost:3001/api/code-grading/explain-failure', {
+      const response = await fetch(apiUrl('/api/code-grading/explain-failure'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'

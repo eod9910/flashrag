@@ -5,6 +5,7 @@ import { SidebarProvider } from "@/components/ui/sidebar"
 import { AppSidebar } from "@/components/app-sidebar"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { LibraryProvider } from "@/lib/library-context"
+import { Toaster } from "@/components/ui/toaster"
 import { Brain } from "lucide-react"
 import "./globals.css"
 
@@ -38,6 +39,7 @@ export default function RootLayout({
                 </main>
               </div>
             </SidebarProvider>
+            <Toaster />
           </LibraryProvider>
         </ThemeProvider>
       </body>

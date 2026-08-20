@@ -1,6 +1,8 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
+import { useSearchParams } from "next/navigation"
+import axios from "axios"
 import { ResizableBox } from 'react-resizable';
 import 'react-resizable/css/styles.css';
 import { DiscussionAIAssistant } from "@/components/query/discussion-ai-assistant"
@@ -13,9 +15,36 @@ interface DiscussionTopic {
 }
 
 export default function QueryChatPage() {
+  const searchParams = useSearchParams()
+  const requestedDocId = searchParams.get("docId")
+
   const [currentTopic, setCurrentTopic] = useState<DiscussionTopic | undefined>()
   // State for the currently selected document (lifted from Workspace)
   const [activeDocument, setActiveDocument] = useState<LibraryDocument | null>(null);
+
+  // Arriving from "Discuss" on a document means that document is already chosen;
+  // load it rather than presenting the library again.
+  useEffect(() => {
+    if (!requestedDocId) return
+    let cancelled = false
+
+    axios
+      .get("/api/documents/library")
+      .then((response) => {
+        if (cancelled) return
+        const statuses = response.data?.statuses || {}
+        const all = Object.values(statuses).flat() as LibraryDocument[]
+        const match = all.find((doc) => doc.id === requestedDocId)
+        if (match) setActiveDocument(match)
+      })
+      .catch(() => {
+        // Leaving activeDocument null falls back to the library picker.
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [requestedDocId]);
   // State for the width of the assistant panel
   const [assistantWidth, setAssistantWidth] = useState(350); // Initial width 
   const [workspaceWidth, setWorkspaceWidth] = useState(Number.POSITIVE_INFINITY); // Initialize to infinity, will be calculated
@@ -61,6 +90,7 @@ export default function QueryChatPage() {
               <DiscussionAIAssistant 
                 onTopicSelect={handleTopicSelect} 
                 activeDocument={activeDocument}
+                queryType="document_query"
               />
           </div>
         </ResizableBox>

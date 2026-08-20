@@ -8,6 +8,8 @@ import { Trash2, Undo2, Redo2, SendIcon, Pen } from 'lucide-react';
 import { useCalculatorApi, CalculationResult } from '@/lib/calculator-api';
 import { cn } from '@/lib/utils';
 import { WRITING_CURSOR } from '@/lib/writing-cursor';
+import { svgToPngDataUrl } from '@/lib/canvas-capture';
+import { detectColumnArithmetic, type Rect } from '@/lib/column-layout';
 
 /**
  * Options for perfect-freehand stroke generation
@@ -29,13 +31,13 @@ const getStrokeOptions = (size: number) => ({
   },
 });
 
-interface Point {
+export interface Point {
   x: number;
   y: number;
   pressure?: number;
 }
 
-interface Stroke {
+export interface Stroke {
   points: Point[];
   color: string;
   size: number;
@@ -47,6 +49,22 @@ interface DrawingCanvasProps {
   canvasHeight?: number;
   actionLabel?: string;
   showAction?: boolean;
+  /**
+   * Take whatever height the parent has left instead of a fixed `canvasHeight`.
+   * A fixed height competes with anything that appears above the canvas: the
+   * verdict panel pushes a 480px surface past the bottom of the window, and the
+   * writing area is then clipped mid-stroke with no sign that it was cut.
+   */
+  fillHeight?: boolean;
+  /** Floor for `fillHeight`, so a cramped window still leaves room to write. */
+  minCanvasHeight?: number;
+  /**
+   * `card` is the boxed canvas with a toolbar above it. `sheet` is a page of
+   * paper that fills its parent, with the tools floating over its lower edge:
+   * the parent decides the shape, which is what lets it be held in a portrait
+   * aspect ratio like a real sheet.
+   */
+  variant?: 'card' | 'sheet';
 }
 
 export interface DrawingCanvasHandle {
@@ -73,7 +91,16 @@ function getSvgPathFromStroke(stroke: number[][]): string {
 }
 
 export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>(function DrawingCanvas(
-  { onCalculationResult, className, canvasHeight = 300, actionLabel = "Calculate", showAction = true },
+  {
+    onCalculationResult,
+    className,
+    canvasHeight = 300,
+    actionLabel = "Calculate",
+    showAction = true,
+    fillHeight = false,
+    minCanvasHeight = 260,
+    variant = 'card',
+  },
   ref
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -98,22 +125,38 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     { label: 'Bold', size: 10 },
   ];
 
-  // Set up canvas dimensions based on container
+  // Set up canvas dimensions based on container. A ResizeObserver rather than a
+  // window resize listener: when fillHeight is on, the surface shrinks because
+  // something appeared above it, and the window never changed size.
   useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    // A sheet is sized entirely by its parent, so its height is measured too
+    // rather than taken from the fixed canvasHeight.
+    const measuresOwnHeight = fillHeight || variant === 'sheet';
+
     const updateDimensions = () => {
-      if (containerRef.current) {
-        const rect = containerRef.current.getBoundingClientRect();
-        setDimensions({
-          width: Math.floor(rect.width) || 800,
-          height: canvasHeight
-        });
-      }
+      const rect = container.getBoundingClientRect();
+      setDimensions({
+        width: Math.floor(rect.width) || 800,
+        height: measuresOwnHeight
+          ? Math.max(Math.floor(rect.height), minCanvasHeight)
+          : canvasHeight,
+      });
     };
 
     updateDimensions();
+
+    const observer = new ResizeObserver(updateDimensions);
+    observer.observe(container);
     window.addEventListener('resize', updateDimensions);
-    return () => window.removeEventListener('resize', updateDimensions);
-  }, [canvasHeight]);
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', updateDimensions);
+    };
+  }, [canvasHeight, fillHeight, minCanvasHeight, variant]);
 
   // Initialize capture canvas
   useEffect(() => {
@@ -304,15 +347,77 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     setHistoryIndex(newIndex);
   }, [historyIndex, strokeHistory, isCalculating]);
 
-  // Calculate - send strokes to Windows Ink recognition
+  // Calculate - send strokes and a rendered image for recognition.
+  //
+  // The strokes drive Windows Ink; the image drives the maths-specific model,
+  // which reads two-dimensional notation far better. Capture is best-effort:
+  // if it fails, the backend simply falls back to stroke-only recognition.
   const handleCalculate = useCallback(async () => {
     if (strokes.length === 0 || isCalculating) return;
 
     setIsCalculating(true);
 
     try {
-      // Send stroke data directly to Windows Ink (no image conversion needed)
-      const result = await calculateFromStrokes(strokes);
+      let imageDataUrl: string | undefined;
+      let answerImageDataUrl: string | undefined;
+      let answerRegion: Rect | undefined;
+      let operandRowImages: string[] | undefined;
+      const svg = svgRef.current;
+      const captureCanvas = captureCanvasRef.current;
+
+      if (svg && captureCanvas) {
+        imageDataUrl =
+          (await svgToPngDataUrl(svg, captureCanvas, {
+            width: dimensions.width,
+            height: dimensions.height,
+          })) ?? undefined;
+
+        // Working set out in a column reads as a stack of fraction bars when the
+        // recogniser sees it whole. Sending the answer row on its own gives it
+        // something it can read, and the rule stops being a division sign.
+        const column = detectColumnArithmetic(strokes, dimensions);
+
+        if (column?.answerRegion) {
+          answerRegion = column.answerRegion;
+          answerImageDataUrl =
+            (await svgToPngDataUrl(svg, captureCanvas, {
+              width: dimensions.width,
+              height: dimensions.height,
+              region: column.answerRegion,
+              scale: 2,
+            })) ?? undefined;
+        } else if (column) {
+          // A column with nothing under the rule is a sum still to be done, and
+          // read whole it comes back as a fraction: 1½ over 1½ evaluated to 1.
+          // Each row is read on its own instead and the results joined, which
+          // also picks up the operator, since it is written out to the left of a
+          // row and falls inside that row's crop.
+          //
+          // Only for the unfinished case. When the answer is there it is the
+          // one thing worth reading, and a model call per row would cost about
+          // half a second each for working nobody is marking.
+          const rows = await Promise.all(
+            column.operandRegions.map((region) =>
+              svgToPngDataUrl(svg, captureCanvas, {
+                width: dimensions.width,
+                height: dimensions.height,
+                region,
+                scale: 2,
+              })
+            )
+          );
+
+          const captured = rows.filter((row): row is string => Boolean(row));
+          if (captured.length === column.operandRegions.length) operandRowImages = captured;
+        }
+      }
+
+      const result = await calculateFromStrokes(
+        strokes,
+        imageDataUrl,
+        answerImageDataUrl && answerRegion ? { imageDataUrl: answerImageDataUrl, region: answerRegion } : undefined,
+        operandRowImages
+      );
 
       if (onCalculationResult) {
         onCalculationResult(result, strokes);
@@ -323,7 +428,14 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     } finally {
       setIsCalculating(false);
     }
-  }, [strokes, calculateFromStrokes, onCalculationResult, isCalculating]);
+  }, [
+    strokes,
+    calculateFromStrokes,
+    onCalculationResult,
+    isCalculating,
+    dimensions.width,
+    dimensions.height,
+  ]);
 
   // Render a stroke
   const renderStroke = useCallback((points: Point[], color: string, size: number, key: string | number) => {
@@ -349,122 +461,170 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     [strokes, renderStroke]
   );
 
-  return (
-    <Card className={cn("p-2", className)}>
-      {/* Toolbar */}
-      <div className="flex flex-wrap gap-2 mb-2 items-center">
-        {/* Pen sizes */}
-        <div className="flex gap-1 items-center border-r pr-2 mr-2">
-          <Pen className="h-4 w-4 text-gray-500" />
-          {penSizes.map(({ label, size }) => (
-            <Button
-              key={size}
-              variant={currentSize === size ? "default" : "outline"}
-              size="sm"
-              onClick={() => setCurrentSize(size)}
-              disabled={isCalculating}
-              className="px-2 py-1 h-7 text-xs"
-            >
-              {label}
-            </Button>
-          ))}
+  const isSheet = variant === 'sheet';
+
+  const toolbarContent = (
+    <>
+      {/* Pen sizes */}
+      <div className={cn("flex gap-1 items-center", isSheet ? "pr-1" : "border-r pr-2 mr-2")}>
+        <Pen className="h-4 w-4 text-gray-500" />
+        {penSizes.map(({ label, size }) => (
+          <Button
+            key={size}
+            variant={currentSize === size ? "default" : "outline"}
+            size="sm"
+            onClick={() => setCurrentSize(size)}
+            disabled={isCalculating}
+            className="px-2 py-1 h-7 text-xs"
+          >
+            {label}
+          </Button>
+        ))}
+      </div>
+
+      {isSheet && <div className="mx-1 h-6 w-px bg-border" />}
+
+      {/* Actions */}
+      <Button
+        variant="outline"
+        size="icon"
+        onClick={undo}
+        disabled={historyIndex <= 0 || isCalculating}
+        className="h-8 w-8"
+      >
+        <Undo2 size={16} />
+      </Button>
+      <Button
+        variant="outline"
+        size="icon"
+        onClick={redo}
+        disabled={historyIndex >= strokeHistory.length - 1 || isCalculating}
+        className="h-8 w-8"
+      >
+        <Redo2 size={16} />
+      </Button>
+      <Button
+        variant="outline"
+        size="icon"
+        onClick={clearCanvas}
+        disabled={isCalculating}
+        className="h-8 w-8"
+      >
+        <Trash2 size={16} />
+      </Button>
+
+      {showAction && (
+        <>
+          {isSheet ? <div className="mx-1 h-6 w-px bg-border" /> : <div className="flex-grow" />}
+
+          <Button
+            onClick={handleCalculate}
+            disabled={strokes.length === 0 || isCalculating}
+            className="flex items-center gap-2"
+          >
+            {isCalculating ? "Processing..." : actionLabel}
+            <SendIcon size={16} />
+          </Button>
+        </>
+      )}
+    </>
+  );
+
+  const writingSurface = (
+    <>
+      <svg
+        ref={svgRef}
+        viewBox={`0 0 ${dimensions.width} ${dimensions.height}`}
+        className="absolute inset-0 w-full h-full"
+        style={{ 
+          backgroundColor: '#ffffff', 
+          touchAction: 'none',
+          cursor: WRITING_CURSOR,
+          // Force hardware acceleration for smoother tablet input
+          transform: 'translateZ(0)',
+          willChange: 'auto'
+        }}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerLeave={handlePointerLeave}
+        onPointerCancel={handlePointerUp}
+      >
+        {/* Render completed strokes */}
+        {completedStrokes}
+
+        {/* Render current stroke being drawn */}
+        {currentStroke && currentStroke.length > 0 &&
+          renderStroke(currentStroke, '#000000', currentSize, 'current')
+        }
+      </svg>
+
+      {/* Hidden canvas for capture */}
+      <canvas
+        ref={captureCanvasRef}
+        width={dimensions.width}
+        height={dimensions.height}
+        className="hidden"
+      />
+
+      {/* Loading overlay */}
+      {isCalculating && (
+        <div className="absolute inset-0 flex items-center justify-center bg-white bg-opacity-70">
+          <div className="text-center">
+            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900 mx-auto" />
+            <p className="mt-2 text-sm text-gray-600">Recognizing expression...</p>
+          </div>
+        </div>
+      )}
+    </>
+  );
+
+  // A page of paper with its tools on the desk above it. The tools were tried
+  // floating over the foot of the page and that was worse: they sat on top of
+  // the writing area, which is the one part of this screen that has to stay
+  // clear. The paper keeps the proportions of a sheet while there is height for
+  // it and widens rather than narrowing to a strip when there is not.
+  if (isSheet) {
+    return (
+      <div className={cn("flex h-full w-full flex-col items-center gap-2", className)}>
+        <div className="flex shrink-0 flex-wrap items-center justify-center gap-2">
+          {toolbarContent}
         </div>
 
-        {/* Actions */}
-        <Button
-          variant="outline"
-          size="icon"
-          onClick={undo}
-          disabled={historyIndex <= 0 || isCalculating}
-          className="h-8 w-8"
-        >
-          <Undo2 size={16} />
-        </Button>
-        <Button
-          variant="outline"
-          size="icon"
-          onClick={redo}
-          disabled={historyIndex >= strokeHistory.length - 1 || isCalculating}
-          className="h-8 w-8"
-        >
-          <Redo2 size={16} />
-        </Button>
-        <Button
-          variant="outline"
-          size="icon"
-          onClick={clearCanvas}
-          disabled={isCalculating}
-          className="h-8 w-8"
-        >
-          <Trash2 size={16} />
-        </Button>
+        <div className="flex min-h-0 w-full flex-1 justify-center">
+          <div
+            ref={containerRef}
+            className="relative h-full w-auto min-w-[min(100%,34rem)] max-w-full overflow-hidden rounded-lg bg-white shadow-2xl ring-1 ring-black/10"
+            style={{ aspectRatio: '17 / 22', touchAction: 'none' }}
+          >
+            {writingSurface}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
-        {showAction && (
-          <>
-            <div className="flex-grow" />
-
-            <Button
-              onClick={handleCalculate}
-              disabled={strokes.length === 0 || isCalculating}
-              className="flex items-center gap-2"
-            >
-              {isCalculating ? "Processing..." : actionLabel}
-              <SendIcon size={16} />
-            </Button>
-          </>
-        )}
+  return (
+    <Card className={cn("p-2", fillHeight && "flex flex-col min-h-0 flex-1", className)}>
+      {/* Toolbar */}
+      <div className="flex flex-wrap gap-2 mb-2 items-center shrink-0">
+        {toolbarContent}
       </div>
 
       {/* Canvas */}
       <div 
         ref={containerRef}
-        className="relative bg-white border rounded-md overflow-hidden" 
-        style={{ height: `${canvasHeight}px`, touchAction: 'none' }}
-      >
-        <svg
-          ref={svgRef}
-          viewBox={`0 0 ${dimensions.width} ${dimensions.height}`}
-          className="absolute inset-0 w-full h-full"
-          style={{ 
-            backgroundColor: '#ffffff', 
-            touchAction: 'none',
-            cursor: WRITING_CURSOR,
-            // Force hardware acceleration for smoother tablet input
-            transform: 'translateZ(0)',
-            willChange: 'auto'
-          }}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerLeave={handlePointerLeave}
-          onPointerCancel={handlePointerUp}
-        >
-          {/* Render completed strokes */}
-          {completedStrokes}
-
-          {/* Render current stroke being drawn */}
-          {currentStroke && currentStroke.length > 0 &&
-            renderStroke(currentStroke, '#000000', currentSize, 'current')
-          }
-        </svg>
-
-        {/* Hidden canvas for capture */}
-        <canvas
-          ref={captureCanvasRef}
-          width={dimensions.width}
-          height={dimensions.height}
-          className="hidden"
-        />
-
-        {/* Loading overlay */}
-        {isCalculating && (
-          <div className="absolute inset-0 flex items-center justify-center bg-white bg-opacity-70">
-            <div className="text-center">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900 mx-auto" />
-              <p className="mt-2 text-sm text-gray-600">Recognizing expression...</p>
-            </div>
-          </div>
+        className={cn(
+          "relative bg-white border rounded-md overflow-hidden",
+          fillHeight && "flex-1 min-h-0"
         )}
+        style={
+          fillHeight
+            ? { minHeight: `${minCanvasHeight}px`, touchAction: 'none' }
+            : { height: `${canvasHeight}px`, touchAction: 'none' }
+        }
+      >
+        {writingSurface}
       </div>
     </Card>
   );

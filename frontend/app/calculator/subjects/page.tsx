@@ -2,13 +2,13 @@
 
 import { LibraryCardView } from "@/components/library/library-card-view"
 
-export default function MathSubjectsPage() {
+export default function CalculatorSubjectsPage() {
   return (
     <LibraryCardView
-      title="Library"
-      description="Select a subject to practice math problems and calculations."
+      title="Subjects"
+      description="Choose a subject to practise. Subjects group the documents you uploaded to the Library."
       actions={["problems", "flashcards", "discuss"]}
       showAddButton={false}
     />
   )
-} 
+}

@@ -1,6 +1,8 @@
 'use client';
 
 import { toast } from '@/components/ui/use-toast';
+import { apiUrl } from './api-config';
+import { postJson } from './http-json';
 
 export interface LearningInfo {
   usedLearning: boolean;
@@ -15,9 +17,30 @@ export interface LearningInfo {
 export interface CalculationResult {
   id?: string;
   expression: string;
+  recognized?: string;
+  /**
+   * Other readings the recognizer considered, best first. Worth surfacing when
+   * we are about to tell a student they are wrong: the intended answer is often
+   * sitting in here, and the recognizer merely ranked it second.
+   */
+  alternatives?: string[];
+  /** Which engine produced `recognized`. Useful when diagnosing a bad read. */
+  recognizer?: 'unimumer' | 'math-pipeline';
+  /**
+   * How the writing was laid out. For `column`, `recognized` is the answer row
+   * on its own and `working` is everything above the rule.
+   */
+  layout?: 'column' | 'inline';
+  /** The full read, when only part of it was taken as the answer. */
+  working?: string;
   latex: string;
   result: any;
+  error?: string;
   resultLatex?: string;
+  isSymbolic?: boolean;
+  variables?: string[];
+  missingVariables?: string[];
+  message?: string;
   steps?: string[];
   conceptTopics?: string[];
   timestamp?: string;
@@ -59,10 +82,8 @@ export interface ProcessApiResponse {
 
 // Standalone function to evaluate an expression (can be used outside of hooks)
 export async function evaluateExpression(expression: string): Promise<{ success: boolean; result?: any; error?: string }> {
-  const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
-  
   try {
-    const response = await fetch(`${API_URL}/api/math/evaluate`, {
+    const response = await fetch(apiUrl('/api/math/evaluate'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -79,8 +100,7 @@ export async function evaluateExpression(expression: string): Promise<{ success:
 }
 
 export function useCalculatorApi() {
-  const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001'; // Ensure this points to the Node.js backend
-  const CALCULATOR_ENDPOINT = `${API_URL}/api/calculator`; // Base path for calculator API
+  const CALCULATOR_ENDPOINT = apiUrl('/api/calculator');
 
   // Helper to handle API errors consistently
   const handleApiError = (error: any, message: string): ProcessApiResponse => {
@@ -168,7 +188,8 @@ export function useCalculatorApi() {
   const calculateFromText = async (expression: string): Promise<CalculationResult | null> => {
     // ... existing code ...
     // This likely needs its own backend endpoint if kept
-    return handleApiError(new Error("Not implemented"), "Calculate from text not implemented"); 
+    handleApiError(new Error("Not implemented"), "Calculate from text not implemented");
+    return null;
   };
   
     /**
@@ -177,24 +198,30 @@ export function useCalculatorApi() {
   const saveCalculation = async (calculation: CalculationResult): Promise<string | null> => {
     // ... existing code ...
     // Needs review based on backend changes
-    return handleApiError(new Error("Not implemented"), "Save calculation needs review");
+    handleApiError(new Error("Not implemented"), "Save calculation needs review");
+    return null;
   };
   
   // ... other existing functions stubbed or needing review ...
    const getCalculation = async (id: string): Promise<CalculationResult | null> => {
-     return handleApiError(new Error("Not implemented"), "Get calculation needs review");
+     handleApiError(new Error("Not implemented"), "Get calculation needs review");
+     return null;
    };
    const getUserCalculations = async ( query: Omit<CalculationQuery, 'expression'> ): Promise<{ calculations: CalculationResult[]; total: number } | null> => {
-     return handleApiError(new Error("Not implemented"), "Get user calculations needs review");
+     handleApiError(new Error("Not implemented"), "Get user calculations needs review");
+     return null;
    };
    const searchCalculations = async ( query: string, userId?: string ): Promise<CalculationResult[] | null> => {
-     return handleApiError(new Error("Not implemented"), "Search calculations needs review");
+     handleApiError(new Error("Not implemented"), "Search calculations needs review");
+     return null;
    };
    const createFlashcard = async (data: FlashcardData): Promise<string | null> => {
-     return handleApiError(new Error("Not implemented"), "Create flashcard needs review");
+     handleApiError(new Error("Not implemented"), "Create flashcard needs review");
+     return null;
    };
    const createConceptNode = async (data: ConceptNode): Promise<string | null> => {
-     return handleApiError(new Error("Not implemented"), "Create concept node needs review");
+     handleApiError(new Error("Not implemented"), "Create concept node needs review");
+     return null;
    };
    const deleteCalculation = async (id: string): Promise<boolean> => {
      handleApiError(new Error("Not implemented"), "Delete calculation needs review");
@@ -203,24 +230,45 @@ export function useCalculatorApi() {
 
 
   /**
-   * Calculate from stroke data using Windows Ink recognition
-   * This is the new deterministic approach - no LLM required
+   * Calculate from stroke data.
+   *
+   * `imageDataUrl` is optional. When supplied, the backend can use the
+   * maths-specific image model, which reads exponents, fractions and calculus
+   * notation far more reliably than the stroke recognizer. Without it the
+   * backend falls back to stroke-only recognition.
+   *
+   * `answerRow` is the answer row of a column, cropped out on its own, with the
+   * region it came from. Sent only when the writing is laid out as a column,
+   * where reading the whole surface at once turns the rule into a division bar.
+   * The region lets the backend read that row's strokes for alternatives too.
    */
   const calculateFromStrokes = async (
-    strokes: Array<{ points: Array<{ x: number; y: number; pressure?: number }>; color: string; size: number }>
+    strokes: Array<{ points: Array<{ x: number; y: number; pressure?: number }>; color: string; size: number }>,
+    imageDataUrl?: string,
+    answerRow?: { imageDataUrl: string; region: { x: number; y: number; width: number; height: number } },
+    /**
+     * The operand rows of an unfinished column, top to bottom. Sent only when
+     * there is no answer under the rule: read whole, a column with nothing below
+     * it is a stack of rows with a bar through it, which is a fraction.
+     */
+    operandRows?: string[]
   ): Promise<CalculationResult | null> => {
     try {
-      const response = await fetch(`${API_URL}/api/math/recognize`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
+      // Retried once: reading handwriting changes nothing, so a connection the
+      // dev proxy found already closed costs only the second attempt.
+      const data = await postJson<Record<string, any>>(
+        '/api/math/recognize',
+        {
+          strokes,
+          imageDataUrl,
+          answerImageDataUrl: answerRow?.imageDataUrl,
+          answerRegion: answerRow?.region,
+          operandRowImages: operandRows,
         },
-        body: JSON.stringify({ strokes }),
-      });
+        { retries: 1 }
+      );
 
-      const data = await response.json();
-
-      if (!data.success) {
+      if (!data.success && !data.recognized && !data.expression) {
         toast({
           title: "Recognition Failed",
           description: data.error || "Could not recognize the expression",
@@ -230,10 +278,26 @@ export function useCalculatorApi() {
       }
 
       return {
-        expression: data.recognized || data.expression,
-        latex: data.latex || data.expression,
+        expression: data.expression || data.recognized || "",
+        recognized: data.recognized,
+        alternatives: Array.isArray(data.alternatives) ? data.alternatives : undefined,
+        recognizer: data.recognizer,
+        layout: data.layout,
+        working: data.working,
+        latex: data.latex || data.expression || data.recognized || "",
         result: data.result,
-        resultLatex: String(data.result),
+        // `String(undefined)` is the six-letter word "undefined", which is
+        // truthy. An expression that failed to evaluate then carries that word
+        // forward as the student's answer: it is shown back to them as what
+        // they wrote, and graded against the answer key, which fails them for
+        // a recognition error. No result must mean no result text.
+        resultLatex:
+          data.result === undefined || data.result === null ? undefined : String(data.result),
+        error: data.success ? undefined : data.error || data.message || "Could not evaluate the recognized expression",
+        isSymbolic: data.isSymbolic || false,
+        variables: data.variables,
+        missingVariables: data.missingVariables,
+        message: data.message,
         timestamp: new Date().toISOString(),
         learning: data.learning ? {
           usedLearning: data.learning.usedLearning || false,
@@ -243,7 +307,8 @@ export function useCalculatorApi() {
         } : undefined
       };
     } catch (error) {
-      return handleApiError(error, "Failed to process calculation");
+      handleApiError(error, "Failed to process calculation");
+      return null;
     }
   };
 

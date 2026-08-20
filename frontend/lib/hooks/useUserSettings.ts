@@ -1,13 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect } from "react";
 import { useToast } from "@/hooks/use-toast";
 
-// Define the types for API providers
-export type ApiProvider = 'openai' | 'huggingface' | 'gemini' | 'azure' | 'anthropic' | 'local';
+export type ApiProvider = "openai" | "huggingface" | "gemini" | "azure" | "anthropic" | "local";
 
-// Define the type for API key entries
 export interface ApiKeyEntry {
   provider: ApiProvider;
-  apiKey: string;
+  apiKey?: string;
   isEnabled: boolean;
   name?: string;
   model?: string;
@@ -15,110 +13,120 @@ export interface ApiKeyEntry {
   description?: string;
 }
 
-// Define the type for user settings
-interface UserSettings {
-  // Legacy settings
+export interface ServiceProviders {
+  rag: string;
+  embeddings: string;
+  handwriting: string;
+  chat: string;
+  metadataExtraction: string;
+}
+
+export interface UserSettings {
   openaiApiKey?: string;
   geminiApiKey?: string;
   huggingfaceApiKey?: string;
   useLocalModels?: boolean;
   localModelPath?: string;
-  
-  // Enhanced API management settings
   apiKeys?: ApiKeyEntry[];
   activeApiProvider?: ApiProvider;
   handwritingRecognitionEnabled?: boolean;
-  
-  // Service-specific provider mappings
-  serviceProviders: {
-    rag: string;
-    embeddings: string;
-    handwriting: string;
-    chat: string;
-    metadataExtraction: string;
-  };
-  
-  // LightRAG Config Fields
+  serviceProviders: ServiceProviders;
   lightragEmbeddingProvider?: string;
   lightragEmbeddingModel?: string;
   lightragEmbeddingApiKey?: string;
 }
 
+const defaultServiceProviders: ServiceProviders = {
+  rag: "",
+  embeddings: "",
+  handwriting: "",
+  chat: "",
+  metadataExtraction: "",
+};
+
+const defaultSettings: UserSettings = {
+  apiKeys: [],
+  serviceProviders: defaultServiceProviders,
+  lightragEmbeddingProvider: "openai",
+  lightragEmbeddingModel: "text-embedding-3-small",
+  lightragEmbeddingApiKey: "",
+};
+
+function normalizeServiceProviders(value?: Partial<ServiceProviders>): ServiceProviders {
+  return {
+    ...defaultServiceProviders,
+    ...(value || {}),
+  };
+}
+
+function normalizeSettings(value?: Partial<UserSettings>): UserSettings {
+  return {
+    ...defaultSettings,
+    ...(value || {}),
+    serviceProviders: normalizeServiceProviders(value?.serviceProviders),
+    apiKeys: value?.apiKeys || [],
+  };
+}
+
+function sanitizeApiKeysForStorage(apiKeys?: ApiKeyEntry[]): ApiKeyEntry[] {
+  return (apiKeys || []).map(({ apiKey, ...entry }) => entry);
+}
+
+function sanitizeSettingsForStorage(settings: UserSettings): UserSettings {
+  return {
+    ...settings,
+    apiKeys: sanitizeApiKeysForStorage(settings.apiKeys),
+    lightragEmbeddingApiKey: "",
+  };
+}
+
+function saveLocalSettings(settings: UserSettings) {
+  localStorage.setItem("flashrag_settings", JSON.stringify(sanitizeSettingsForStorage(settings)));
+}
+
 export function useUserSettings() {
   const { toast } = useToast();
-  
-  const [settings, setSettings] = useState<UserSettings>({
-    apiKeys: [],
-    serviceProviders: {
-      rag: '',
-      embeddings: '',
-      handwriting: '',
-      chat: '',
-      metadataExtraction: '',
-    },
-    lightragEmbeddingProvider: 'openai',
-    lightragEmbeddingModel: 'text-embedding-3-small'
-  });
+  const [settings, setSettings] = useState<UserSettings>(defaultSettings);
   const [isLoaded, setIsLoaded] = useState(false);
 
-  // Load settings on first render
   useEffect(() => {
     const loadSettings = async () => {
+      let currentSettings = defaultSettings;
+
       try {
-        // Try to load settings from localStorage
-        const savedSettings = localStorage.getItem('flashrag_settings');
-        let currentSettings: UserSettings = {
-          serviceProviders: { rag: '', embeddings: '', handwriting: '', chat: '', metadataExtraction: '' },
-          lightragEmbeddingProvider: 'openai',
-          lightragEmbeddingModel: 'text-embedding-3-small'
-        };
-        
+        const savedSettings = localStorage.getItem("flashrag_settings");
+
         if (savedSettings) {
-          try {
-            currentSettings = JSON.parse(savedSettings);
-            
-            // Ensure defaults are present if loading old settings missing new keys
-            currentSettings.serviceProviders = currentSettings.serviceProviders || { rag: '', embeddings: '', handwriting: '', chat: '', metadataExtraction: '' };
-            currentSettings.lightragEmbeddingProvider = currentSettings.lightragEmbeddingProvider || 'openai';
-            currentSettings.lightragEmbeddingModel = currentSettings.lightragEmbeddingModel || 'text-embedding-3-small';
-            currentSettings.lightragEmbeddingApiKey = currentSettings.lightragEmbeddingApiKey || '';
-            
-            setSettings(currentSettings);
-          } catch (e) {
-            console.error('Error parsing saved settings:', e);
-          }
+          currentSettings = normalizeSettings(JSON.parse(savedSettings));
+          setSettings(currentSettings);
         }
-        
-        // Then try to fetch from backend to get the most up-to-date serviceProviders
+
         try {
-          // Using absolute path to backend
-          const response = await fetch('http://localhost:3001/api/settings'); 
-          
+          const response = await fetch("/api/settings");
+
           if (response.ok) {
             const data = await response.json();
-            
+
             if (data.success && data.settings) {
-              // Merge backend serviceProviders with potentially newer local settings
-              const mergedSettings = {
+              const mergedSettings = normalizeSettings({
                 ...currentSettings,
                 serviceProviders: data.settings.serviceProviders || currentSettings.serviceProviders,
-                lightragEmbeddingProvider: currentSettings.lightragEmbeddingProvider || 'openai',
-                lightragEmbeddingModel: currentSettings.lightragEmbeddingModel || 'text-embedding-3-small',
-                lightragEmbeddingApiKey: currentSettings.lightragEmbeddingApiKey || ''
-              };
-              
+                lightragEmbeddingProvider:
+                  currentSettings.lightragEmbeddingProvider || data.settings.lightragEmbeddingProvider,
+                lightragEmbeddingModel: currentSettings.lightragEmbeddingModel || data.settings.lightragEmbeddingModel,
+              });
+
               setSettings(mergedSettings);
-              // Update localStorage with fully merged settings
-              localStorage.setItem('flashrag_settings', JSON.stringify(mergedSettings));
+              saveLocalSettings(mergedSettings);
             }
           } else {
             console.warn(`API returned ${response.status}, using local settings`);
           }
         } catch (error) {
-          console.error('Error fetching settings from API:', error);
+          console.error("Error fetching settings from API:", error);
         }
       } catch (error) {
-        console.error('Error in loadSettings:', error);
+        console.error("Error in loadSettings:", error);
       } finally {
         setIsLoaded(true);
       }
@@ -127,126 +135,109 @@ export function useUserSettings() {
     loadSettings();
   }, []);
 
-  // Function to update settings (now also saves to backend)
-  const updateSettings = (newSettings: Partial<UserSettings>) => {
-    const updatedSettings = { ...settings, ...newSettings };
+  const persistSettings = (updatedSettings: UserSettings) => {
     setSettings(updatedSettings);
-    localStorage.setItem('flashrag_settings', JSON.stringify(updatedSettings));
-    
-    // --- Trigger Backend Save --- 
-    // Extract only the settings the backend endpoint expects
+    saveLocalSettings(updatedSettings);
+  };
+
+  const updateSettings = (newSettings: Partial<UserSettings>) => {
+    const updatedSettings = normalizeSettings({ ...settings, ...newSettings });
+    persistSettings(updatedSettings);
+
     const settingsToSave = {
       serviceProviders: updatedSettings.serviceProviders,
       lightragEmbeddingProvider: updatedSettings.lightragEmbeddingProvider,
       lightragEmbeddingModel: updatedSettings.lightragEmbeddingModel,
-      lightragEmbeddingApiKey: updatedSettings.lightragEmbeddingApiKey
+      lightragEmbeddingApiKey: updatedSettings.lightragEmbeddingApiKey,
     };
-    
-    try {
-      fetch('http://localhost:3001/api/settings/service-providers', { 
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(settingsToSave),
-      })
-      .then(async response => { // Make async to await response.json()
-          if (!response.ok) {
-              const errData = await response.json().catch(() => ({})); // Gracefully handle no JSON body
-              console.error('Backend error saving settings:', response.status, errData);
-              // Show error toast
-              toast({
-                title: "Error Saving Settings",
-                description: `Failed to save settings to backend. ${errData.error || 'Please try again.'}`,
-                variant: "destructive",
-              });
-          } else {
-              console.log(`Successfully saved settings to backend.`);
-              const data = await response.json();
-              // Check if LightRAG config changed and show persistent toast if needed
-              if (data.lightragConfigChanged) {
-                  toast({
-                    title: "LightRAG Settings Updated",
-                    description: "Restart the LightRAG service for changes to take effect.",
-                    variant: "default", 
-                    duration: Infinity, // Make it persistent until dismissed
-                    // You might want to add an action button here later to trigger the restart API
-                  });
-              } else {
-                  // Show standard success toast if no restart needed (or handled elsewhere)
-                  // Potentially redundant if saveSettings in page.tsx shows one?
-                  // Let's comment this out for now to avoid double toasts
-                  /*
-                  toast({
-                      title: "Settings Saved",
-                      description: "Settings saved to backend.",
-                  });
-                  */
-              }
-          }
-      })
-      .catch(err => {
-          console.error('Failed to save settings to backend (fetch error):', err);
-           toast({
-                title: "Network Error",
-                description: "Could not connect to backend to save settings.",
-                variant: "destructive",
-            });
-      });
-    } catch (error) {
-      console.error('Error constructing request to save settings to backend:', error);
-       toast({
-            title: "Client Error",
-            description: "Could not prepare settings data to send to backend.",
+
+    fetch("/api/settings/service-providers", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(settingsToSave),
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          const errData = await response.json().catch(() => ({}));
+          console.error("Backend error saving settings:", response.status, errData);
+          toast({
+            title: "Error Saving Settings",
+            description: `Failed to save settings to backend. ${errData.error || "Please try again."}`,
             variant: "destructive",
+          });
+          return;
+        }
+
+        const data = await response.json().catch(() => ({}));
+        if (data.lightragConfigChanged) {
+          toast({
+            title: "LightRAG Settings Updated",
+            description: "Restart the LightRAG service for changes to take effect.",
+            variant: "default",
+            duration: Infinity,
+          });
+        }
+      })
+      .catch((err) => {
+        console.error("Failed to save settings to backend (fetch error):", err);
+        toast({
+          title: "Network Error",
+          description: "Could not connect to backend to save settings.",
+          variant: "destructive",
         });
-    }
+      });
   };
-  
-  // Function to add or update an API key
+
   const addApiKey = (entry: ApiKeyEntry) => {
     const existingKeys = settings.apiKeys || [];
-    const existingIndex = existingKeys.findIndex(k => 
-      k.provider === entry.provider && 
-      k.model === entry.model && 
-      k.endpoint === entry.endpoint
+    const existingIndex = existingKeys.findIndex(
+      (key) => key.provider === entry.provider && key.model === entry.model && key.endpoint === entry.endpoint,
     );
-    
-    let updatedKeys;
+
+    const updatedKeys = [...existingKeys];
     if (existingIndex >= 0) {
-      updatedKeys = [...existingKeys];
       updatedKeys[existingIndex] = entry;
     } else {
-      updatedKeys = [...existingKeys, entry];
+      updatedKeys.push(entry);
     }
-    
-    // Only update local state + localStorage now
-    // Backend save happens when general 'Save Settings' is clicked via updateSettings
-    const updatedSettings = { ...settings, apiKeys: updatedKeys };
-    setSettings(updatedSettings);
-    localStorage.setItem('flashrag_settings', JSON.stringify(updatedSettings));
+
+    persistSettings({ ...settings, apiKeys: updatedKeys });
+
+    if (entry.apiKey) {
+      fetch("/api/settings/savekeys", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ apiKeys: [entry] }),
+      }).catch((err) => {
+        console.error("Failed to save API key to backend:", err);
+      });
+    }
   };
-  
-  // Function to remove an API key
+
   const removeApiKey = (provider: ApiProvider, model?: string, endpoint?: string) => {
-    const existingKeys = settings.apiKeys || [];
-    const updatedKeys = existingKeys.filter(k => 
-      !(k.provider === provider && 
-        (model ? k.model === model : true) && 
-        (endpoint ? k.endpoint === endpoint : true))
+    const updatedKeys = (settings.apiKeys || []).filter(
+      (key) =>
+        !(key.provider === provider && (model ? key.model === model : true) && (endpoint ? key.endpoint === endpoint : true)),
     );
-     // Only update local state + localStorage now
-    const updatedSettings = { ...settings, apiKeys: updatedKeys };
-    setSettings(updatedSettings);
-    localStorage.setItem('flashrag_settings', JSON.stringify(updatedSettings));
+
+    persistSettings({ ...settings, apiKeys: updatedKeys });
   };
-  
-  // Function to set the active API provider
+
   const setActiveApiProvider = (provider: ApiProvider) => {
-     // Only update local state + localStorage now
-    const updatedSettings = { ...settings, activeApiProvider: provider };
-    setSettings(updatedSettings);
-    localStorage.setItem('flashrag_settings', JSON.stringify(updatedSettings));
+    persistSettings({ ...settings, activeApiProvider: provider });
+  };
+
+  const setServiceProvider = (service: keyof ServiceProviders, value: string) => {
+    updateSettings({
+      serviceProviders: {
+        ...settings.serviceProviders,
+        [service]: value,
+      },
+    });
   };
 
   return {
@@ -256,5 +247,6 @@ export function useUserSettings() {
     addApiKey,
     removeApiKey,
     setActiveApiProvider,
+    setServiceProvider,
   };
-} 
+}

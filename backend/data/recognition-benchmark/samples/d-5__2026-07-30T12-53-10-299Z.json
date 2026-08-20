@@ -1,0 +1,560 @@
+{
+  "id": "d-5__2026-07-30T12-53-10-299Z",
+  "promptId": "d-5",
+  "category": "digits",
+  "expected": "5",
+  "strokes": [
+    {
+      "points": [
+        {
+          "x": 279.54113640489646,
+          "y": 113.02180680797551,
+          "pressure": 0.0146484375
+        },
+        {
+          "x": 279.54113640489646,
+          "y": 113.78934554688307,
+          "pressure": 0.0966796875
+        }
+      ],
+      "color": "#1a1a2e",
+      "size": 6
+    },
+    {
+      "points": [
+        {
+          "x": 476.09943333145395,
+          "y": 72.34163877162766,
+          "pressure": 0.03515625
+        },
+        {
+          "x": 476.09943333145395,
+          "y": 71.57407075299403,
+          "pressure": 0.26953125
+        },
+        {
+          "x": 475.3346266348585,
+          "y": 71.57407075299403,
+          "pressure": 0.3935546875
+        },
+        {
+          "x": 475.3346266348585,
+          "y": 70.80653201408649,
+          "pressure": 0.4033203125
+        },
+        {
+          "x": 474.56981993826315,
+          "y": 70.80653201408649,
+          "pressure": 0.4072265625
+        },
+        {
+          "x": 473.8050132416678,
+          "y": 70.80653201408649,
+          "pressure": 0.4130859375
+        },
+        {
+          "x": 473.0401481940617,
+          "y": 70.80653201408649,
+          "pressure": 0.4140625
+        },
+        {
+          "x": 471.51053480087097,
+          "y": 70.80653201408649,
+          "pressure": 0.4150390625
+        },
+        {
+          "x": 470.7457281042756,
+          "y": 70.80653201408649,
+          "pressure": 0.4150390625
+        },
+        {
+          "x": 465.39196452608655,
+          "y": 70.80653201408649,
+          "pressure": 0.412109375
+        },
+        {
+          "x": 464.6271578294912,
+          "y": 70.80653201408649,
+          "pressure": 0.41015625
+        },
+        {
+          "x": 458.50864590571746,
+          "y": 70.03899327517892,
+          "pressure": 0.4013671875
+        },
+        {
+          "x": 452.39007563093304,
+          "y": 69.2714252565453,
+          "pressure": 0.3935546875
+        },
+        {
+          "x": 444.7418919629579,
+          "y": 69.2714252565453,
+          "pressure": 0.375
+        },
+        {
+          "x": 439.3881867357795,
+          "y": 69.2714252565453,
+          "pressure": 0.3564453125
+        },
+        {
+          "x": 430.21033132360293,
+          "y": 69.2714252565453,
+          "pressure": 0.322265625
+        },
+        {
+          "x": 429.44552462700756,
+          "y": 68.50388651763774,
+          "pressure": 0.318359375
+        },
+        {
+          "x": 429.44552462700756,
+          "y": 69.2714252565453,
+          "pressure": 0.3046875
+        },
+        {
+          "x": 429.44552462700756,
+          "y": 70.03899327517892,
+          "pressure": 0.306640625
+        },
+        {
+          "x": 430.21033132360293,
+          "y": 70.03899327517892,
+          "pressure": 0.30859375
+        },
+        {
+          "x": 430.21033132360293,
+          "y": 70.80653201408649,
+          "pressure": 0.310546875
+        },
+        {
+          "x": 430.21033132360293,
+          "y": 71.57407075299403,
+          "pressure": 0.3173828125
+        },
+        {
+          "x": 430.21033132360293,
+          "y": 72.34163877162766,
+          "pressure": 0.3212890625
+        },
+        {
+          "x": 430.21033132360293,
+          "y": 73.87674552916883,
+          "pressure": 0.3271484375
+        },
+        {
+          "x": 430.21033132360293,
+          "y": 76.17939102561756,
+          "pressure": 0.3408203125
+        },
+        {
+          "x": 430.21033132360293,
+          "y": 77.71449778315875,
+          "pressure": 0.34765625
+        },
+        {
+          "x": 430.21033132360293,
+          "y": 82.31978877605621,
+          "pressure": 0.359375
+        },
+        {
+          "x": 430.97513802019836,
+          "y": 86.15754103004613,
+          "pressure": 0.369140625
+        },
+        {
+          "x": 430.97513802019836,
+          "y": 92.29793878048477,
+          "pressure": 0.376953125
+        },
+        {
+          "x": 431.74000306780437,
+          "y": 96.13569103447469,
+          "pressure": 0.37890625
+        },
+        {
+          "x": 432.50480976439974,
+          "y": 102.27608878491333,
+          "pressure": 0.3798828125
+        },
+        {
+          "x": 433.26961646099517,
+          "y": 103.81119554245451,
+          "pressure": 0.380859375
+        },
+        {
+          "x": 433.26961646099517,
+          "y": 105.34630229999568,
+          "pressure": 0.380859375
+        },
+        {
+          "x": 434.03442315759054,
+          "y": 106.88140905753686,
+          "pressure": 0.3798828125
+        },
+        {
+          "x": 434.7992298541859,
+          "y": 108.41651581507804,
+          "pressure": 0.3798828125
+        },
+        {
+          "x": 435.564094901792,
+          "y": 109.95159329289315,
+          "pressure": 0.37890625
+        },
+        {
+          "x": 435.564094901792,
+          "y": 110.71916131152678,
+          "pressure": 0.37890625
+        },
+        {
+          "x": 436.32890159838735,
+          "y": 111.48670005043434,
+          "pressure": 0.3779296875
+        },
+        {
+          "x": 437.0937082949827,
+          "y": 113.02180680797551,
+          "pressure": 0.3720703125
+        },
+        {
+          "x": 437.8585149915781,
+          "y": 113.78934554688307,
+          "pressure": 0.365234375
+        },
+        {
+          "x": 438.6233216881735,
+          "y": 114.55691356551668,
+          "pressure": 0.34765625
+        },
+        {
+          "x": 439.3881867357795,
+          "y": 114.55691356551668,
+          "pressure": 0.337890625
+        },
+        {
+          "x": 440.1529934323749,
+          "y": 114.55691356551668,
+          "pressure": 0.3359375
+        },
+        {
+          "x": 440.9178001289703,
+          "y": 113.78934554688307,
+          "pressure": 0.3359375
+        },
+        {
+          "x": 441.6826068255657,
+          "y": 113.78934554688307,
+          "pressure": 0.3369140625
+        },
+        {
+          "x": 442.44741352216107,
+          "y": 113.78934554688307,
+          "pressure": 0.3359375
+        },
+        {
+          "x": 443.21227856976714,
+          "y": 113.78934554688307,
+          "pressure": 0.3359375
+        },
+        {
+          "x": 443.9770852663625,
+          "y": 113.78934554688307,
+          "pressure": 0.3349609375
+        },
+        {
+          "x": 444.7418919629579,
+          "y": 113.78934554688307,
+          "pressure": 0.333984375
+        },
+        {
+          "x": 447.0363704037547,
+          "y": 113.02180680797551,
+          "pressure": 0.330078125
+        },
+        {
+          "x": 447.80117710035006,
+          "y": 113.02180680797551,
+          "pressure": 0.3291015625
+        },
+        {
+          "x": 448.5659837969455,
+          "y": 112.25426806906795,
+          "pressure": 0.328125
+        },
+        {
+          "x": 451.62526893433767,
+          "y": 111.48670005043434,
+          "pressure": 0.326171875
+        },
+        {
+          "x": 462.332737739705,
+          "y": 109.1840545539856,
+          "pressure": 0.3291015625
+        },
+        {
+          "x": 464.6271578294912,
+          "y": 108.41651581507804,
+          "pressure": 0.3310546875
+        },
+        {
+          "x": 466.1568295736926,
+          "y": 108.41651581507804,
+          "pressure": 0.33203125
+        },
+        {
+          "x": 468.4512496634788,
+          "y": 108.41651581507804,
+          "pressure": 0.333984375
+        },
+        {
+          "x": 471.51053480087097,
+          "y": 109.1840545539856,
+          "pressure": 0.333984375
+        },
+        {
+          "x": 473.8050132416678,
+          "y": 109.95159329289315,
+          "pressure": 0.337890625
+        },
+        {
+          "x": 474.56981993826315,
+          "y": 110.71916131152678,
+          "pressure": 0.34375
+        },
+        {
+          "x": 476.8642400280493,
+          "y": 113.02180680797551,
+          "pressure": 0.35546875
+        },
+        {
+          "x": 482.9828103028337,
+          "y": 118.3946658195066,
+          "pressure": 0.3681640625
+        },
+        {
+          "x": 483.7476169994291,
+          "y": 119.92977257704777,
+          "pressure": 0.369140625
+        },
+        {
+          "x": 484.5124236960245,
+          "y": 120.69731131595533,
+          "pressure": 0.369140625
+        },
+        {
+          "x": 484.5124236960245,
+          "y": 121.4648500548629,
+          "pressure": 0.369140625
+        },
+        {
+          "x": 485.2772887436305,
+          "y": 122.2324180734965,
+          "pressure": 0.369140625
+        },
+        {
+          "x": 485.2772887436305,
+          "y": 122.99995681240406,
+          "pressure": 0.369140625
+        },
+        {
+          "x": 485.2772887436305,
+          "y": 123.76752483103769,
+          "pressure": 0.375
+        },
+        {
+          "x": 485.2772887436305,
+          "y": 125.3026023088528,
+          "pressure": 0.380859375
+        },
+        {
+          "x": 483.7476169994291,
+          "y": 128.37281582393516,
+          "pressure": 0.3984375
+        },
+        {
+          "x": 482.9828103028337,
+          "y": 132.21062663737717,
+          "pressure": 0.408203125
+        },
+        {
+          "x": 482.2180036062383,
+          "y": 134.5132135743738,
+          "pressure": 0.412109375
+        },
+        {
+          "x": 479.15871846884613,
+          "y": 139.11853384699734,
+          "pressure": 0.4228515625
+        },
+        {
+          "x": 471.51053480087097,
+          "y": 145.25893159743597,
+          "pressure": 0.43359375
+        },
+        {
+          "x": 470.7457281042756,
+          "y": 145.25893159743597,
+          "pressure": 0.4345703125
+        },
+        {
+          "x": 469.21605636007416,
+          "y": 146.02647033634355,
+          "pressure": 0.435546875
+        },
+        {
+          "x": 468.4512496634788,
+          "y": 146.79403835497715,
+          "pressure": 0.435546875
+        },
+        {
+          "x": 467.68644296688336,
+          "y": 147.56163565333682,
+          "pressure": 0.4365234375
+        },
+        {
+          "x": 462.332737739705,
+          "y": 149.86422259033344,
+          "pressure": 0.443359375
+        },
+        {
+          "x": 461.567872692099,
+          "y": 150.63179060896707,
+          "pressure": 0.4453125
+        },
+        {
+          "x": 459.27345260231283,
+          "y": 151.39938790732674,
+          "pressure": 0.44921875
+        },
+        {
+          "x": 456.978974161516,
+          "y": 152.1668680867822,
+          "pressure": 0.4521484375
+        },
+        {
+          "x": 454.68455407172985,
+          "y": 152.9344361054158,
+          "pressure": 0.455078125
+        },
+        {
+          "x": 451.62526893433767,
+          "y": 154.46954286295698,
+          "pressure": 0.45703125
+        },
+        {
+          "x": 449.33079049354086,
+          "y": 154.46954286295698,
+          "pressure": 0.4580078125
+        },
+        {
+          "x": 447.0363704037547,
+          "y": 155.23714016131666,
+          "pressure": 0.458984375
+        },
+        {
+          "x": 443.21227856976714,
+          "y": 156.0046203407721,
+          "pressure": 0.4599609375
+        },
+        {
+          "x": 434.7992298541859,
+          "y": 157.53972709831328,
+          "pressure": 0.4599609375
+        },
+        {
+          "x": 432.50480976439974,
+          "y": 157.53972709831328,
+          "pressure": 0.4599609375
+        },
+        {
+          "x": 430.21033132360293,
+          "y": 157.53972709831328,
+          "pressure": 0.4599609375
+        },
+        {
+          "x": 426.3862394896154,
+          "y": 157.53972709831328,
+          "pressure": 0.458984375
+        },
+        {
+          "x": 424.8566260964246,
+          "y": 157.53972709831328,
+          "pressure": 0.4609375
+        },
+        {
+          "x": 423.3269543522232,
+          "y": 157.53972709831328,
+          "pressure": 0.4638671875
+        },
+        {
+          "x": 422.56214765562777,
+          "y": 157.53972709831328,
+          "pressure": 0.4658203125
+        },
+        {
+          "x": 421.032534262437,
+          "y": 157.53972709831328,
+          "pressure": 0.4697265625
+        },
+        {
+          "x": 421.032534262437,
+          "y": 156.7721883594057,
+          "pressure": 0.4638671875
+        },
+        {
+          "x": 420.26772756584165,
+          "y": 156.7721883594057,
+          "pressure": 0.447265625
+        },
+        {
+          "x": 420.26772756584165,
+          "y": 156.0046203407721,
+          "pressure": 0.4365234375
+        },
+        {
+          "x": 420.26772756584165,
+          "y": 155.23714016131666,
+          "pressure": 0.38671875
+        },
+        {
+          "x": 421.032534262437,
+          "y": 155.23714016131666,
+          "pressure": 0.3525390625
+        },
+        {
+          "x": 421.7973409590324,
+          "y": 155.23714016131666,
+          "pressure": 0.3310546875
+        },
+        {
+          "x": 423.3269543522232,
+          "y": 154.46954286295698,
+          "pressure": 0.2841796875
+        },
+        {
+          "x": 424.8566260964246,
+          "y": 153.70197484432336,
+          "pressure": 0.2490234375
+        },
+        {
+          "x": 425.62143279302,
+          "y": 153.70197484432336,
+          "pressure": 0.2080078125
+        },
+        {
+          "x": 427.15104618621075,
+          "y": 153.70197484432336,
+          "pressure": 0.1611328125
+        }
+      ],
+      "color": "#1a1a2e",
+      "size": 6
+    }
+  ],
+  "imageDataUrl": "data:image/png;base64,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",
+  "notes": null,
+  "capturedAt": "2026-07-30T12:53:10.299Z",
+  "strokeCount": 2,
+  "pointCount": 107
+}

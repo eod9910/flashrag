@@ -31,7 +31,19 @@ export default function LibraryLayout({
                 >
                   <a>
                     <Library className="h-4 w-4" />
-                    <span>All Subjects</span>
+                    <span>Documents</span>
+                  </a>
+                </TabsTrigger>
+              </Link>
+              <Link href="/library/subjects" passHref legacyBehavior>
+                <TabsTrigger
+                  value="/library/subjects"
+                  className={`flex items-center gap-2 ${isActive('/library/subjects') ? 'data-[state=active]:text-primary' : ''}`}
+                  asChild
+                >
+                  <a>
+                    <FolderOpen className="h-4 w-4" />
+                    <span>Subjects</span>
                   </a>
                 </TabsTrigger>
               </Link>

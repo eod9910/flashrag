@@ -418,7 +418,14 @@ export default function LibraryFolderPage() {
                         <FileText className="h-5 w-5 text-muted-foreground" />
                       </div>
                       <div>
-                        <CardTitle className="text-lg">{docTitle}</CardTitle>
+                        <CardTitle className="text-lg">
+                          <Link
+                            href={`/upload/documents/${encodeURIComponent(doc.id)}`}
+                            className="hover:underline"
+                          >
+                            {docTitle}
+                          </Link>
+                        </CardTitle>
                         <CardDescription className="text-xs">{docName}</CardDescription>
                       </div>
                     </div>
@@ -482,10 +489,11 @@ export default function LibraryFolderPage() {
                     </Button>
                   )}
                   
-                  {/* View Synopsis - goes to Query Module */}
+                  {/* Viewing goes to the document; only generating goes to the
+                      generator. */}
                   {doc.synopsisCount && doc.synopsisCount > 0 ? (
                     <Button asChild variant="outline" size="sm">
-                      <Link href={`/query?docId=${encodeURIComponent(doc.id)}&tab=synopsis`}>
+                      <Link href={`/upload/documents/${encodeURIComponent(doc.id)}?tab=synopsis`}>
                         <FileText className="h-4 w-4 mr-1" />
                         View Synopsis
                       </Link>
@@ -498,9 +506,10 @@ export default function LibraryFolderPage() {
                     </Button>
                   )}
                   
-                  {/* Discuss - goes to Query Module */}
+                  {/* Straight into the discussion with this document loaded,
+                      rather than the module's front page. */}
                   <Button asChild variant="ghost" size="sm">
-                    <Link href={`/query?docId=${encodeURIComponent(doc.id)}`}>
+                    <Link href={`/query/chat?docId=${encodeURIComponent(doc.id)}`}>
                       <MessageSquare className="h-4 w-4 mr-1" />
                       Discuss
                     </Link>

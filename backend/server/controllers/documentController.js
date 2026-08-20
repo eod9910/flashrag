@@ -15,6 +15,38 @@ const crdService = require('../services/crdService');
 
 const fsPromises = require('fs').promises;
 const METADATA_FILE_PATH = path.resolve(__dirname, '../../data/documents/metadata.json');
+const UPLOAD_DIR = path.resolve(__dirname, '../../data/documents/uploads');
+
+/**
+ * Where a document's file actually is now.
+ *
+ * Metadata records an absolute path from whichever checkout uploaded the file.
+ * Those paths outlive the folder they were written in: documents uploaded under
+ * an earlier project directory still point at it, so every one of them read as
+ * "content file is missing" even though the file sits in this install's uploads
+ * directory under the document's ID.
+ *
+ * @param {string|undefined} recordedPath - The path stored in metadata
+ * @param {string} documentId
+ * @param {string} format - 'markdown' or anything else for the original
+ * @returns {string|null} A path that exists, or null
+ */
+function resolveDocumentFile(recordedPath, documentId, format) {
+  if (recordedPath && fs.existsSync(recordedPath)) return recordedPath;
+
+  // Uploads are stored as <documentId><ext>, so the ID is enough to find them.
+  const extensions = format === 'markdown' ? ['.md'] : [];
+  if (recordedPath) extensions.push(path.extname(recordedPath));
+  extensions.push('.pdf', '.md');
+
+  for (const ext of extensions) {
+    if (!ext) continue;
+    const candidate = path.join(UPLOAD_DIR, `${documentId}${ext}`);
+    if (fs.existsSync(candidate)) return candidate;
+  }
+
+  return null;
+}
 
 async function readMetadataStoreSafe() {
   try {
@@ -322,10 +354,11 @@ exports.getDocumentContent = async (req, res) => {
     }
 
     // Prefer markdown if available, fallback to original file
-    let filePath = format === 'markdown' && docMeta.markdownPath ? docMeta.markdownPath : docMeta.savedPath;
-    
-    if (!filePath || !fs.existsSync(filePath)) {
-      logger.warn(`[Controller] File not found for document ID: ${documentId}`);
+    const recordedPath = format === 'markdown' && docMeta.markdownPath ? docMeta.markdownPath : docMeta.savedPath;
+    const filePath = resolveDocumentFile(recordedPath, documentId, format);
+
+    if (!filePath) {
+      logger.warn(`[Controller] File not found for document ID: ${documentId} (recorded: ${recordedPath})`);
       return res.status(404).json({ message: 'Document content file is missing.' });
     }
 

@@ -34,5 +34,9 @@ router.delete('/:id/synopsis', studyMaterialsController.deleteSynopsis);
 // Delete flashcards only (keeps synopsis). Optional query param: ?reference=...
 router.delete('/:id/flashcards', studyMaterialsController.deleteFlashcards);
 
+// Edit or remove a single flashcard, addressed by its position in the deck
+router.put('/:id/flashcards/:index', studyMaterialsController.updateFlashcard);
+router.delete('/:id/flashcards/:index', studyMaterialsController.deleteFlashcard);
+
 module.exports = router;
 

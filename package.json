@@ -5,17 +5,13 @@
   "scripts": {
     "dev": "concurrently \"npm run dev:frontend\" \"npm run dev:backend\"",
     "dev:frontend": "cd frontend && npm run dev",
-    "dev:backend": "node start-backend.js",
+    "dev:backend": "node scripts/services/start-backend.js",
     "start": "concurrently \"npm run start:frontend\" \"npm run start:backend\"",
     "start:frontend": "cd frontend && npm run start",
-    "start:backend": "node start-backend.js",
+    "start:backend": "node scripts/services/start-backend.js",
     "install:all": "npm install && cd frontend && npm install && cd ../backend && npm install",
-    "setup:keys": "node setup-api-keys.js",
-    "force:3001": "powershell -Command \"Get-Process -Id (Get-NetTCPConnection -LocalPort 3001 -ErrorAction SilentlyContinue).OwningProcess | Stop-Process -Force -ErrorAction SilentlyContinue\"",
-    "dev": "next dev --port 3000",
-    "build": "next build",
-    "start": "next start",
-    "lint": "next lint"
+    "setup:keys": "node scripts/setup/setup-api-keys.js",
+    "force:3001": "powershell -Command \"Get-Process -Id (Get-NetTCPConnection -LocalPort 3001 -ErrorAction SilentlyContinue).OwningProcess | Stop-Process -Force -ErrorAction SilentlyContinue\""
   },
   "dependencies": {
     "concurrently": "^8.2.2",

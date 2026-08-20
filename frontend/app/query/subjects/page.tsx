@@ -5,10 +5,10 @@ import { LibraryCardView } from "@/components/library/library-card-view"
 export default function QuerySubjectsPage() {
   return (
     <LibraryCardView
-      title="Library"
-      description="Select a subject to start a Socratic discussion or explore content."
+      title="Subjects"
+      description="Choose a subject to discuss. Subjects group the documents you uploaded to the Library."
       actions={["discuss", "flashcards", "materials"]}
       showAddButton={false}
     />
   )
-} 
+}

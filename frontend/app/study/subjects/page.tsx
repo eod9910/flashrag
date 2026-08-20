@@ -2,13 +2,13 @@
 
 import { LibraryCardView } from "@/components/library/library-card-view"
 
-export default function StudyLibraryPage() {
+export default function StudySubjectsPage() {
   return (
     <LibraryCardView
-      title="Library"
-      description="Select a subject to study with flashcards and review materials."
+      title="Subjects"
+      description="Choose a subject to study its flashcards. Subjects group the documents you uploaded to the Library."
       actions={["flashcards", "materials", "discuss"]}
       showAddButton={false}
     />
   )
-} 
+}

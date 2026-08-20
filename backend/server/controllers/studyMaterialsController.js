@@ -455,5 +455,87 @@ exports.deleteFlashcards = async (req, res) => {
   }
 };
 
+/** Maps a storage refusal to the status and wording the client should see. */
+const CARD_EDIT_FAILURES = {
+  not_found: { status: 404, message: 'No study materials found for this document.' },
+  out_of_range: { status: 404, message: 'That flashcard no longer exists.' },
+  stale: {
+    status: 409,
+    message: 'This deck changed since you opened it. Reload and try again.',
+  },
+  empty: { status: 400, message: 'A flashcard needs both a front and a back.' },
+};
+
+exports.updateFlashcard = async (req, res) => {
+  const documentId = req.params.id;
+  const index = Number.parseInt(req.params.index, 10);
+  const { expectedFront, ...card } = req.body || {};
+
+  logger.info(
+    `[StudyMaterialsController] Updating flashcard ${index} for document: ${documentId}`,
+  );
+
+  try {
+    const { updated, card: revised, reason } = await storageService.updateFlashcardAt(
+      documentId,
+      index,
+      card,
+      typeof expectedFront === 'string' ? expectedFront : undefined,
+    );
+
+    if (reason) {
+      const failure = CARD_EDIT_FAILURES[reason] || {
+        status: 400,
+        message: 'That flashcard could not be saved.',
+      };
+      return res.status(failure.status).json({ message: failure.message });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Flashcard saved',
+      data: { card: revised, total: updated.flashcards.length },
+    });
+  } catch (error) {
+    logger.error('[StudyMaterialsController] Error updating flashcard:', error);
+    return res.status(500).json({ message: 'Failed to save flashcard', error: error.message });
+  }
+};
+
+exports.deleteFlashcard = async (req, res) => {
+  const documentId = req.params.id;
+  const index = Number.parseInt(req.params.index, 10);
+  const expectedFront = req.query?.expectedFront;
+
+  logger.info(
+    `[StudyMaterialsController] Deleting flashcard ${index} for document: ${documentId}`,
+  );
+
+  try {
+    const { updated, reason } = await storageService.deleteFlashcardAt(
+      documentId,
+      index,
+      typeof expectedFront === 'string' ? expectedFront : undefined,
+    );
+
+    if (reason) {
+      const failure = CARD_EDIT_FAILURES[reason] || {
+        status: 400,
+        message: 'That flashcard could not be deleted.',
+      };
+      return res.status(failure.status).json({ message: failure.message });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Flashcard deleted',
+      data: { remaining: updated.flashcards.length },
+    });
+  } catch (error) {
+    logger.error('[StudyMaterialsController] Error deleting flashcard:', error);
+    return res.status(500).json({ message: 'Failed to delete flashcard', error: error.message });
+  }
+};
+
 module.exports = exports;
 

@@ -1,42 +1,11 @@
 "use client";
 
 import React, { useRef, useState, useCallback, useEffect, useMemo, forwardRef, useImperativeHandle } from 'react';
-import getStroke from 'perfect-freehand';
 import { Button } from '@/components/ui/button';
 import { Check, Eraser, RotateCw, Undo2, Pen } from 'lucide-react';
 import { WRITING_CURSOR } from '@/lib/writing-cursor';
-
-/**
- * Options for perfect-freehand stroke generation
- * Tuned for natural handwriting with stylus
- */
-const getStrokeOptions = (size: number) => ({
-  size,                       // Base stroke size
-  thinning: 0.5,              // How much pressure affects thickness
-  smoothing: 0.5,             // Smoothing amount
-  streamline: 0.5,            // How much to streamline the stroke
-  easing: (t: number) => t,   // Easing function
-  start: {
-    taper: 0,                 // Taper at start
-    cap: true,                // Round cap at start
-  },
-  end: {
-    taper: 25,                // Taper at end for natural stroke ending
-    cap: true,                // Round cap at end
-  },
-});
-
-interface Point {
-  x: number;
-  y: number;
-  pressure?: number;
-}
-
-interface Stroke {
-  points: Point[];
-  color: string;
-  size: number;
-}
+import { svgToPngDataUrl } from '@/lib/canvas-capture';
+import { strokeToPathData, type Point, type Stroke } from '@/lib/stroke-render';
 
 interface WritingCanvasProps {
   width?: number;
@@ -47,25 +16,6 @@ interface WritingCanvasProps {
   onCapture?: (dataUrl: string, strokes?: Stroke[]) => void;
   className?: string;
   showSizeControls?: boolean;
-}
-
-/**
- * Convert stroke points from perfect-freehand to SVG path data
- */
-function getSvgPathFromStroke(stroke: number[][]): string {
-  if (!stroke.length) return '';
-
-  const d = stroke.reduce(
-    (acc, [x0, y0], i, arr) => {
-      const [x1, y1] = arr[(i + 1) % arr.length];
-      acc.push(x0, y0, (x0 + x1) / 2, (y0 + y1) / 2);
-      return acc;
-    },
-    ['M', ...stroke[0], 'Q']
-  );
-
-  d.push('Z');
-  return d.join(' ');
 }
 
 export interface WritingCanvasHandle {
@@ -272,51 +222,27 @@ const WritingCanvas = forwardRef<WritingCanvasHandle, WritingCanvasProps>(functi
   }, []);
 
   // Capture canvas as image
-  const captureCanvas = useCallback(() => {
+  const captureCanvas = useCallback(async () => {
     const canvas = captureCanvasRef.current;
     const svg = svgRef.current;
 
     if (!canvas || !svg || !hasContent || !onCapture) return;
 
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const dataUrl = await svgToPngDataUrl(svg, canvas, { width, height, backgroundColor });
 
-    // Clear canvas with background color
-    ctx.fillStyle = backgroundColor;
-    ctx.fillRect(0, 0, width, height);
-
-    // Convert SVG to image and draw on canvas
-    const svgData = new XMLSerializer().serializeToString(svg);
-    const svgBlob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(svgBlob);
-
-    const img = new Image();
-    img.onload = () => {
-      ctx.drawImage(img, 0, 0, width, height);
-      URL.revokeObjectURL(url);
-
-      const dataUrl = canvas.toDataURL('image/png');
-      // Pass both the image and stroke data for recognition
-      onCapture(dataUrl, strokes);
-    };
-    img.src = url;
+    // Pass both the image and stroke data for recognition
+    if (dataUrl) onCapture(dataUrl, strokes);
   }, [hasContent, onCapture, backgroundColor, width, height, strokes]);
 
   // Generate path data for a stroke
-  const renderStroke = useCallback((points: Point[], color: string, size: number, key: string | number) => {
-    const strokePoints = points.map(p => [p.x, p.y, p.pressure || 0.5]);
-    const outlinePoints = getStroke(strokePoints, getStrokeOptions(size));
-    const pathData = getSvgPathFromStroke(outlinePoints);
-
-    return (
-      <path
-        key={key}
-        d={pathData}
-        fill={color}
-        stroke="none"
-      />
-    );
-  }, []);
+  const renderStroke = useCallback((points: Point[], color: string, size: number, key: string | number) => (
+    <path
+      key={key}
+      d={strokeToPathData(points, size)}
+      fill={color}
+      stroke="none"
+    />
+  ), []);
 
   // Finished strokes only change when a stroke is added, undone or cleared.
   // Without this they were re-outlined on every frame of the stroke in
@@ -415,7 +341,7 @@ const WritingCanvas = forwardRef<WritingCanvasHandle, WritingCanvasProps>(functi
         <Button
           variant="default"
           size="sm"
-          onClick={captureCanvas}
+          onClick={() => void captureCanvas()}
           disabled={!hasContent}
           title="Submit your answer"
           className="ml-auto"

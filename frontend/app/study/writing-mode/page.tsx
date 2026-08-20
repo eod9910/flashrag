@@ -53,6 +53,26 @@ const sampleFlashcards: Flashcard[] = [
   }
 ];
 
+/**
+ * The subject's name, for the heading. Cosmetic only: a subject whose name
+ * cannot be read still shows its cards.
+ */
+async function fetchFolderName(folderId: string): Promise<string> {
+  try {
+    const response = await fetch('/api/library/folders');
+    if (!response.ok) return "Study Materials";
+
+    const result = await response.json();
+    const folders = Array.isArray(result.data) ? result.data : result;
+    const match = folders.find((folder: { id: string }) => folder.id === folderId);
+
+    return match?.name || "Study Materials";
+  } catch (error) {
+    console.error("Could not read the subject name:", error);
+    return "Study Materials";
+  }
+}
+
 // Stroke type from WritingCanvas
 interface Point {
   x: number;
@@ -69,10 +89,14 @@ interface Stroke {
 export default function FlashCardWritingModePage() {
   const searchParams = useSearchParams();
   const docId = searchParams.get('docId');
+  // Every Flashcards button on the Subjects page links here by subject, not by
+  // document. Without this the page fell through to the samples below, so each
+  // subject offered the same three cards about France, plants and gravity.
+  const folderId = searchParams.get('folder');
   
   // State for flashcards from API
   const [flashcards, setFlashcards] = useState<Flashcard[]>([]);
-  const [loading, setLoading] = useState(!!docId); // Start loading if we have a docId
+  const [loading, setLoading] = useState(!!docId || !!folderId);
   const [error, setError] = useState<string | null>(null);
   const [documentTitle, setDocumentTitle] = useState<string>("");
   const [selectedReference, setSelectedReference] = useState<string>("all");
@@ -96,9 +120,37 @@ export default function FlashCardWritingModePage() {
     incorrectCount: number;
   }>>({});
   
+  /**
+   * The cards for one document, tagged so they stay identifiable once several
+   * documents are pooled into a single subject.
+   */
+  const loadDocumentCards = useCallback(async (id: string): Promise<{ cards: Flashcard[]; title: string }> => {
+    const response = await fetch(`/api/documents/${id}/study-materials`);
+    if (!response.ok) {
+      throw new Error("Failed to fetch study materials");
+    }
+
+    const result = await response.json();
+    const data = result.data || result;
+    const title = data.metadata?.documentTitle || "Study Materials";
+    const cards: Flashcard[] = Array.isArray(data.flashcards) ? data.flashcards : [];
+
+    return {
+      title,
+      cards: cards.map((card, index) => ({
+        ...card,
+        id: card.id || `${id}-${index}`,
+        // The chapter filter groups on this. A card that names its own chapter
+        // keeps it; one that does not is grouped under the document it came
+        // from, which is the only thing distinguishing it in a pooled subject.
+        reference: card.reference || title
+      }))
+    };
+  }, []);
+
   // Fetch flashcards from API
   const fetchFlashcards = useCallback(async () => {
-    if (!docId) {
+    if (!docId && !folderId) {
       setFlashcards(sampleFlashcards);
       return;
     }
@@ -107,33 +159,60 @@ export default function FlashCardWritingModePage() {
     setError(null);
     
     try {
-      const response = await fetch(`/api/documents/${docId}/study-materials`);
-      if (!response.ok) {
-        throw new Error("Failed to fetch study materials");
+      let cards: Flashcard[] = [];
+      let title = "Study Materials";
+
+      if (docId) {
+        const loaded = await loadDocumentCards(docId);
+        cards = loaded.cards;
+        title = loaded.title;
+      } else if (folderId) {
+        // A subject holds whatever its sub-subjects hold, so studying
+        // Languages deals out the cards filed under Spanish.
+        const listing = await fetch(`/api/library/folders/${folderId}/documents?includeDescendants=true`);
+        if (!listing.ok) {
+          throw new Error("Failed to fetch the documents for this subject");
+        }
+
+        const listed = await listing.json();
+        const documentIds: string[] = Array.isArray(listed.data) ? listed.data : [];
+
+        if (documentIds.length === 0) {
+          setError("This subject has no documents yet. Upload one and generate study materials for it.");
+          setFlashcards(sampleFlashcards);
+          return;
+        }
+
+        // One slow or missing document should not cost the student every card
+        // in the subject, so failures are dropped rather than thrown.
+        const loaded = await Promise.all(
+          documentIds.map(id =>
+            loadDocumentCards(id).catch(error => {
+              console.error(`Could not load study materials for ${id}:`, error);
+              return { cards: [] as Flashcard[], title: "" };
+            })
+          )
+        );
+
+        cards = loaded.flatMap(entry => entry.cards);
+        title = await fetchFolderName(folderId);
       }
-      
-      const result = await response.json();
-      const data = result.data || result;
-      
-      const cards = Array.isArray(data.flashcards) ? data.flashcards : [];
-      
+
       if (cards.length === 0) {
-        setError("No flashcards found for this document. Generate them first in the Document Module.");
+        setError(
+          docId
+            ? "No flashcards found for this document. Generate them first in the Document Module."
+            : "No flashcards found for this subject. Generate them in the Document Module."
+        );
         setFlashcards(sampleFlashcards);
         return;
       }
-      
-      // Add IDs to cards if missing
-      const cardsWithIds = cards.map((card: Flashcard, idx: number) => ({
-        ...card,
-        id: card.id || `card-${idx}`,
-      }));
-      
-      setFlashcards(cardsWithIds);
-      setDocumentTitle(data.metadata?.documentTitle || "Study Materials");
+
+      setFlashcards(cards);
+      setDocumentTitle(title);
       
       // Extract unique references (chapters)
-      const refs = [...new Set(cardsWithIds.map((c: Flashcard) => c.reference || "Uncategorized"))] as string[];
+      const refs = [...new Set(cards.map(c => c.reference || "Uncategorized"))] as string[];
       setReferences(refs);
       
     } catch (err: any) {
@@ -143,7 +222,7 @@ export default function FlashCardWritingModePage() {
     } finally {
       setLoading(false);
     }
-  }, [docId]);
+  }, [docId, folderId, loadDocumentCards]);
   
   useEffect(() => {
     fetchFlashcards();
@@ -347,7 +426,9 @@ export default function FlashCardWritingModePage() {
         <div className="mb-4 p-4 rounded-lg bg-yellow-100 border border-yellow-300">
           <p className="text-yellow-800">{error}</p>
           <Button asChild variant="outline" size="sm" className="mt-2">
-            <Link href="/upload/study-materials">Go to Document Module</Link>
+            {/* The error above is always "no cards for this document/subject",
+                so this goes to the index the document is generated from. */}
+            <Link href="/upload/library">Go to the Library</Link>
           </Button>
         </div>
       )}

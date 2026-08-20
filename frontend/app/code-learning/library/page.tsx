@@ -1,14 +1,8 @@
 "use client"
 
-import { LibraryCardView } from "@/components/library/library-card-view"
+import { DocumentLibraryList } from "@/components/document-library-list"
 
+/** The Library is the uploaded documents. Subjects group them. */
 export default function CodeLearningLibraryPage() {
-  return (
-    <LibraryCardView
-      title="Code Learning Library"
-      description="Select a subject to practice coding exercises and challenges."
-      actions={["flashcards", "materials"]}
-      showAddButton={false}
-    />
-  )
+  return <DocumentLibraryList />
 }

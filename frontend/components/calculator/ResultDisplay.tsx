@@ -5,12 +5,12 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Save, BookOpen, Network, Copy, Check, Edit2, Calculator, Brain, Sparkles } from 'lucide-react';
+import { Save, BookOpen, Network, Copy, Check, Edit2, Calculator, Brain, Sparkles, AlertCircle } from 'lucide-react';
 import { useToast } from '@/components/ui/use-toast';
 import { CalculationResult, evaluateExpression } from '@/lib/calculator-api';
+import { toSchoolMath } from '@/lib/math-display-format';
 import { Badge } from '@/components/ui/badge';
 import 'katex/dist/katex.min.css';
-import { renderToString } from 'katex';
 
 interface ResultDisplayProps {
   result: CalculationResult;
@@ -32,19 +32,6 @@ const ResultDisplay = ({ result, onExpressionCorrected }: ResultDisplayProps) =>
     setDisplayResult(result.result);
     setIsEditing(false);
   }, [result]);
-  
-  // Safely render LaTeX expression
-  const renderLatex = (latex: string) => {
-    try {
-      return renderToString(latex, {
-        throwOnError: false,
-        displayMode: true
-      });
-    } catch (error) {
-      console.error('Error rendering LaTeX:', error);
-      return latex; // Return plain latex on error
-    }
-  };
   
   // Copy result to clipboard
   const copyToClipboard = () => {
@@ -162,6 +149,12 @@ const ResultDisplay = ({ result, onExpressionCorrected }: ResultDisplayProps) =>
     
     return (
       <div className="flex items-center gap-2 flex-wrap">
+        {result.isSymbolic && (
+          <Badge variant="outline" className="text-amber-700 border-amber-300 bg-amber-50">
+            <AlertCircle className="h-3 w-3 mr-1" />
+            Needs values
+          </Badge>
+        )}
         {usedLearning && (
           <Badge variant="secondary" className="bg-purple-100 text-purple-700 hover:bg-purple-200">
             <Brain className="h-3 w-3 mr-1" />
@@ -268,16 +261,26 @@ const ResultDisplay = ({ result, onExpressionCorrected }: ResultDisplayProps) =>
                   onClick={handleEditClick}
                   title="Click to edit"
                 >
-                  {editedExpression || result.latex || 'N/A'}
+                  {toSchoolMath(editedExpression || result.latex || 'N/A')}
                 </div>
+              )}
+              {result.recognized && result.recognized !== result.expression && (
+                <p className="mt-2 text-xs text-gray-500">
+                  Recognizer read: {toSchoolMath(result.recognized)}
+                </p>
               )}
             </div>
             
             <div>
               <p className="text-sm font-medium text-gray-500">Result</p>
               <div className="mt-1 p-3 bg-gray-50 rounded-md border overflow-x-auto text-gray-900 text-2xl font-bold">
-                = {String(displayResult)}
+                = {toSchoolMath(displayResult)}
               </div>
+              {result.isSymbolic && result.message && (
+                <p className="mt-2 text-sm text-amber-700">
+                  {result.message}. Edit the expression if a digit was misread.
+                </p>
+              )}
             </div>
           </div>
         </TabsContent>
@@ -289,14 +292,9 @@ const ResultDisplay = ({ result, onExpressionCorrected }: ResultDisplayProps) =>
               <ol className="space-y-4 list-decimal list-inside">
                 {result.steps.map((step, index) => (
                   <li key={index} className="pl-2">
-                    <div 
-                      className="mt-1 p-3 bg-gray-50 rounded-md border overflow-x-auto"
-                      dangerouslySetInnerHTML={{ 
-                        __html: step.includes('$') ? 
-                          step.replace(/\$(.*?)\$/g, (_, match) => renderLatex(match)) : 
-                          step
-                      }}
-                    />
+                    <div className="mt-1 p-3 bg-gray-50 rounded-md border overflow-x-auto whitespace-pre-wrap">
+                      {toSchoolMath(step)}
+                    </div>
                   </li>
                 ))}
               </ol>

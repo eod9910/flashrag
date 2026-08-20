@@ -22,6 +22,30 @@ function clearVariables() {
   variableContext = {};
 }
 
+function repairRepeatedDanglingDecimal(expr) {
+  let repaired = expr.replace(
+    /(^|[+\-*/=(])\s*(\d+)\.\s*([+\-*/=])\s*(\d+)\.(\d+)/g,
+    (match, prefix, leftWhole, operator, rightWhole, rightDecimal) => {
+      if (leftWhole !== rightWhole) return match;
+      return `${prefix}${leftWhole}.${rightDecimal}${operator}${rightWhole}.${rightDecimal}`;
+    }
+  );
+
+  repaired = repaired.replace(
+    /(\d+)\.(\d+)\s*([+\-*/=])\s*(\d+)\.(?=\s*($|[+\-*/=)]))/g,
+    (match, leftWhole, leftDecimal, operator, rightWhole, suffix) => {
+      if (leftWhole !== rightWhole) return match;
+      return `${leftWhole}.${leftDecimal}${operator}${rightWhole}.${leftDecimal}${suffix || ''}`;
+    }
+  );
+
+  return repaired;
+}
+
+function hasDanglingDecimal(expr) {
+  return /(^|[^0-9])\d+\.(?=\s*($|[+\-*/=)]))/.test(expr);
+}
+
 /**
  * Tokenize a math expression string
  * @param {string} expr - The expression to tokenize
@@ -299,6 +323,10 @@ function parse(tokens) {
     const right = parseExpression();
     return { type: 'equation', left: ast, right };
   }
+
+  if (peek()) {
+    throw new Error(`Unexpected token: ${peek().value}`);
+  }
   
   return ast;
 }
@@ -568,6 +596,27 @@ function evaluateExpression(expression, variables = null) {
       .replace(/÷/g, '/')
       .replace(/\s+/g, ' ')
       .trim();
+
+    // Handwriting recognizers commonly emit multiplication as x/X or the real
+    // times symbol. Keep algebraic x as a variable, but treat x between numeric
+    // operands as multiplication.
+    cleaned = cleaned
+      .replace(/\u221a\s*([0-9.]+)/g, 'sqrt($1)')
+      .replace(/(\d)\s*[\.,\u00b7\u2022]\s*(\d)/g, '$1.$2')
+      .replace(/[\u00d7]/g, '*')
+      .replace(/[\u00f7]/g, '/')
+      .replace(/[\u221a]/g, 'sqrt')
+      .replace(/([0-9.)])\s*[xX]\s*(?=[0-9.(])/g, '$1*');
+
+    cleaned = repairRepeatedDanglingDecimal(cleaned);
+
+    if (hasDanglingDecimal(cleaned)) {
+      return {
+        success: false,
+        expression: cleaned,
+        error: 'Incomplete decimal recognized'
+      };
+    }
     
     // Tokenize
     const tokens = tokenize(cleaned);

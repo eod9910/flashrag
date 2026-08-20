@@ -1,56 +1,87 @@
-# Handwriting Recognition for FlashRAG
+# Handwriting Capture for FlashRAG
 
-This directory contains components for implementing handwriting recognition capabilities in the FlashRAG application. The feature allows users to write answers to flashcards and have them automatically recognized and validated.
+Handwriting is the proof channel: it is how the app knows the learner physically
+performed the work rather than recognizing an answer they were shown. See
+`agent-relay/FLASHRAG_PRODUCT_PHILOSOPHY.md`.
 
-## Components
+## How recognition actually works
 
-### WritingCanvas.tsx
-A component that provides a canvas for users to write their answers. Features include:
-- Responsive canvas that adapts to different screen sizes
-- Support for both mouse and touch input
-- Buttons for clearing, rotating, and submitting drawings
-- Captures drawing as PNG data URI for processing
+The primary pipeline is **stroke-based, not image-based**. Pen input is captured
+as stroke coordinate data and sent to a Windows Ink recognizer running on the
+backend. No image is sent, and no vision model is involved on this path.
 
-### RecognitionResult.tsx
-A component that displays the results of handwriting recognition:
-- Shows recognized text from the user's handwriting
-- Displays LaTeX for math expressions
-- Shows validation results comparing against expected answers
-- Provides feedback on correctness with similarity scoring
+```
+pen input
+  -> stroke points captured in the browser
+  -> POST stroke JSON to the backend
+  -> InkRecognizer.exe (Windows Ink)
+  -> recognized text / math expression
+  -> grading
+```
 
-## Integration
+## Components in this directory
 
-The handwriting components are integrated with the FlashRAG application through:
+### `WritingCanvas.tsx`
 
-1. **Handwriting Library** (`lib/handwriting.ts`):
-   - `HandwritingAnalyzer` class using OpenAI's Vision models
-   - Text recognition and validation functionality
-   - Math expression parsing
+The main capture surface. Uses `perfect-freehand` to render strokes as SVG and
+retains the underlying point data, which is what callers submit for recognition.
+It can also export a PNG through a hidden canvas, but the stroke path is the one
+used for grading.
 
-2. **React Hook** (`lib/hooks/useHandwritingRecognition.ts`):
-   - Provides React components with handwriting recognition capabilities
-   - Manages API key initialization and state
-   - Handles recognition requests and results
+### `PerfectFreehandCanvas.tsx`
 
-## Usage Example
+A capture variant that produces PNG output only. Use it for surfaces that just
+need an image of the work, not recognition.
 
-The handwriting feature is showcased in the Writing Mode study interface (`app/study/writing-mode/page.tsx`), where users can:
-1. Enter their OpenAI API key
-2. View flashcard questions
-3. Write answers on the canvas
-4. Submit for recognition and validation
-5. View feedback on their answers
+Math practice uses a separate canvas, `components/calculator/DrawingCanvas.tsx`,
+which feeds the math recognition route rather than the plain text one.
+
+## Wiring
+
+**Hook:** `frontend/lib/hooks/useWindowsInkRecognition.ts` posts stroke data to
+the backend and returns recognition state and results.
+
+**Backend routes:** `backend/server/routes/handwriting.js` exposes
+`POST /api/handwriting/recognize` and `POST /api/handwriting/grade`.
+Math strokes go to `POST /api/math/recognize` in
+`backend/server/routes/mathRecognition.js`, which adds expression evaluation and
+the correction/learning layers.
+
+**Recognizer:** `backend/server/services/inkRecognitionService.js` spawns
+`backend/ink-recognizer/bin/.../InkRecognizer.exe`, a C# bridge to the Windows
+Ink recognition API.
 
 ## Requirements
 
-- OpenAI API key with access to GPT-4o (Vision) capabilities
-- Modern browser with canvas support
-- React 18+ and Next.js 13+
+- **Windows.** The recognizer is a compiled Windows binary. On other platforms
+  the ink routes return a "recognizer not found" error and the stroke pipeline
+  is unavailable.
+- The `InkRecognizer.exe` binary must be built. No OpenAI key is needed for this
+  path.
 
-## Future Improvements
+## Where it is used
 
-- Offline recognition for basic text and numbers
-- Support for multiple languages
-- Enhanced math expression recognition
-- Store API keys securely on the server
-- Performance optimizations for mobile devices 
+- `frontend/app/study/writing-mode/page.tsx` — write flashcard answers by hand,
+  graded through `/api/handwriting/grade`.
+- `frontend/app/calculator/practice/page.tsx` — guided math practice; the most
+  complete produce-work-then-grade loop in the app.
+- `frontend/app/calculator/page.tsx` — the math calculator surface.
+
+## Legacy vision path
+
+`backend/server/services/handwriting-analyzer.js` performs OpenAI Vision
+recognition on a PNG, exposed at `POST /api/services/handwriting/analyze`. It
+predates the stroke pipeline and is **not** the primary path, though some
+settings copy still describes it. Do not build new work on it without deciding
+deliberately that an image model is the right tool.
+
+Note that a vision model may be the correct choice for work whose meaning is
+spatial rather than textual — sentence diagrams being the obvious case, since a
+text recognizer would flatten the layout that carries the meaning.
+
+## Known gaps
+
+- Recognition is Windows-only, which constrains where the app can run.
+- `frontend/app/study/[id]/page.tsx` has a canvas whose check is a stub.
+- Recognition results are not yet persisted as mastery evidence or as recognizer
+  training data beyond the math corrections in `backend/data/corrections.json`.

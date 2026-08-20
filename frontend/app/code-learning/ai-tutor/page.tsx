@@ -393,9 +393,9 @@ export { greet }
                   <div key={i} className="mb-1">{log}</div>
                 ))
               ) : (
-                <div className="text-gray-500">// Console output will appear here
-// Click "Run Code" to execute your code
-// Use console.log() to print output</div>
+                <div className="text-gray-500">
+                  {"// Console output will appear here\n// Click \"Run Code\" to execute your code\n// Use console.log() to print output"}
+                </div>
               )}
             </div>
           </Card>

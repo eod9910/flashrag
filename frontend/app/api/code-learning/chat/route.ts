@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getBackendUrl } from '@/lib/api-config';
 
 export interface Message {
   role: 'user' | 'assistant' | 'system';
@@ -140,7 +141,7 @@ export async function POST(request: Request) {
     console.log('Total messages being sent to backend:', finalMessages.length);
     
     // Forward the request to the backend (always port 3001)
-    const backendUrl = 'http://localhost:3001';
+    const backendUrl = getBackendUrl();
     try {
       const response = await fetch(`${backendUrl}/api/chat`, {
         method: 'POST',

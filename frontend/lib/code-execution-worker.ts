@@ -4,8 +4,9 @@
  * Part of AI Tutor Monaco Implementation
  */
 
-// Worker global scope type
-declare const self: DedicatedWorkerGlobalScope;
+type WorkerGlobal = Worker & typeof globalThis;
+
+declare const self: WorkerGlobal;
 
 interface ExecutionRequest {
   code: string;

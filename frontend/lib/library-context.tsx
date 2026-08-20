@@ -10,6 +10,12 @@ interface LibraryContextType {
   refreshFolders: () => Promise<void>
   createFolder: (input: CreateFolderInput) => Promise<Folder | null>
   updateFolder: (id: string, input: UpdateFolderInput) => Promise<Folder | null>
+  /**
+   * Nest a subject inside another, or pass null to move it back to the top
+   * level. Unlike updateFolder this reports why a move was refused, because
+   * the server rejects moves that would put a subject inside itself.
+   */
+  moveFolder: (id: string, parentId: string | null) => Promise<{ ok: boolean; error?: string }>
   deleteFolder: (id: string, recursive?: boolean) => Promise<boolean>
   tagDocument: (folderId: string, documentId: string) => Promise<boolean>
   untagDocument: (folderId: string, documentId: string) => Promise<boolean>
@@ -74,6 +80,20 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     }
   }, [refreshFolders])
 
+  const moveFolder = useCallback(async (id: string, parentId: string | null) => {
+    try {
+      const response = await libraryApi.updateFolder(id, { parentId })
+      if (!response.success) {
+        return { ok: false, error: "That subject could not be moved." }
+      }
+      await refreshFolders()
+      return { ok: true }
+    } catch (err) {
+      console.error("Error moving folder:", err)
+      return { ok: false, error: err instanceof Error ? err.message : "That subject could not be moved." }
+    }
+  }, [refreshFolders])
+
   // Delete folder and refresh
   const deleteFolder = useCallback(async (id: string, recursive = false): Promise<boolean> => {
     try {
@@ -128,6 +148,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         refreshFolders,
         createFolder,
         updateFolder,
+        moveFolder,
         deleteFolder,
         tagDocument,
         untagDocument,

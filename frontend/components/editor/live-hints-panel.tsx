@@ -10,9 +10,11 @@ import { useAITutorStore } from "@/lib/ai-tutor-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { X, AlertCircle, Info } from "lucide-react";
+import type { HintCategory } from "@/lib/live-hints";
 
-const hintIcons = {
+const hintIcons: Record<HintCategory, typeof AlertCircle> = {
   "missing-export": AlertCircle,
+  "export-style": Info,
   "duplicate-export": AlertCircle,
   "no-return": Info,
   "unused-param": Info,

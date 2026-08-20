@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getBackendUrl } from '@/lib/api-config';
 
 /**
  * API Route: /api/settings/service-providers
@@ -9,7 +10,7 @@ export async function POST(request: Request) {
     const data = await request.json();
     
     // Forward the request to the backend
-    const backendUrl = process.env.BACKEND_URL || 'http://localhost:3001';
+    const backendUrl = getBackendUrl();
     const response = await fetch(`${backendUrl}/api/settings/service-providers`, {
       method: 'POST',
       headers: {

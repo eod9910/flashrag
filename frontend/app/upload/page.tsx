@@ -13,9 +13,6 @@ import { FileText, Upload, X, FileCheck, Loader2, FileSpreadsheet, Info, Library
 import { uploadDocument } from "@/lib/document-service"
 import Link from "next/link"
 
-// API endpoint configuration
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
-
 export default function DocumentManagementPage() {
   return (
     <div className="container p-8">
@@ -95,7 +92,8 @@ export default function DocumentManagementPage() {
           </CardContent>
           <CardFooter>
             <Button asChild className="w-full">
-              <Link href="/upload/study-materials">Generate Materials</Link>
+              {/* Generation is per document, so this starts at the index. */}
+              <Link href="/upload/library">Generate Materials</Link>
             </Button>
           </CardFooter>
         </Card>

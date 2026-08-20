@@ -224,6 +224,44 @@ function splitOnFirstNDelimiters(input, delimiter, n) {
   return parts;
 }
 
+const NUMBERING_PREFIX = /^\s*\d+\s*[\)\.\:\-]\s*/;
+
+/**
+ * Whether a line begins a new flashcard rather than continuing the previous one.
+ *
+ * A record opens with a short type token immediately followed by the delimiter,
+ * e.g. "term-definition|||". Prose continuing a previous field never looks like
+ * that, because the model is told to keep pipes out of field text.
+ */
+function startsFlashcardRecord(line) {
+  return /^\s*(?:\d+\s*[\)\.\:\-]\s*)?[A-Za-z][A-Za-z0-9 _-]{0,30}\|\|\|/.test(String(line || ''));
+}
+
+/**
+ * Group the model's output into one chunk per flashcard.
+ *
+ * A field is occasionally wrapped across lines, so a record runs until the next
+ * line that opens a record. Merging blindly until enough delimiters appear -- as
+ * this used to -- makes a card that is missing a field swallow the card after
+ * it, so both are lost and the survivor holds raw delimiters in its answer.
+ */
+function groupFlashcardRecords(lines) {
+  const records = [];
+  for (const raw of lines) {
+    const line = String(raw || '').trim();
+    if (!line) continue;
+
+    if (startsFlashcardRecord(line)) {
+      records.push(line.replace(NUMBERING_PREFIX, ''));
+    } else if (records.length && line.includes('|||') === false) {
+      // Continuation of the field the previous line ended on.
+      records[records.length - 1] += ' ' + line;
+    }
+    // Anything else is preamble or commentary; ignore it.
+  }
+  return records;
+}
+
 function parseDelimitedFlashcards(text, { limit } = {}) {
   const cleaned = stripMarkdownCodeFences(text);
   const lines = String(cleaned || '').split(/\r?\n/);
@@ -231,33 +269,24 @@ function parseDelimitedFlashcards(text, { limit } = {}) {
   const out = [];
   const max = typeof limit === 'number' && Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : Infinity;
 
-  for (let i = 0; i < lines.length && out.length < max; i++) {
-    const raw = String(lines[i] || '');
-    let line = raw.trim();
-    if (!line) continue;
+  for (const record of groupFlashcardRecords(lines)) {
+    if (out.length >= max) break;
 
-    // Ignore any non-data preamble lines (we only start accumulating once we see the delimiter)
-    if (!line.includes('|||')) continue;
+    // A record short of its six fields is incomplete. Drop it rather than
+    // guessing which field the model left out.
+    if (countOccurrences(record, '|||') < 5) continue;
 
-    // Remove common numbering prefixes like "1) " or "2. "
-    line = line.replace(/^\s*\d+\s*[\)\.\:\-]\s*/, '');
-
-    // Some models still break "front/back" across lines. If the current line doesn't
-    // contain enough delimiters, keep appending subsequent lines until it does.
-    let buf = line;
-    while (countOccurrences(buf, '|||') < 5 && i < lines.length - 1) {
-      i++;
-      const next = String(lines[i] || '');
-      buf += '\n' + next.trimEnd();
-    }
-
-    if (countOccurrences(buf, '|||') < 5) continue;
-
-    const parts = splitOnFirstNDelimiters(buf, '|||', 5);
+    const parts = splitOnFirstNDelimiters(record, '|||', 5);
     if (!parts || parts.length !== 6) continue;
 
-    const [type, difficulty, reference, tagsCsv, front, back] = parts.map((p) => String(p || '').trim());
+    const [type, difficulty, reference, tagsCsv, front, back] = parts.map((p) =>
+      String(p || '').replace(/\s+/g, ' ').trim()
+    );
     if (!front || !back) continue;
+
+    // Field text is never allowed to contain the delimiter, so a leftover pipe
+    // means this record is still tangled with another. Refuse it.
+    if (front.includes('|||') || back.includes('|||')) continue;
 
     out.push({
       type,
@@ -1033,6 +1062,7 @@ async function appendFlashcards(documentMarkdown, existingSynopsis, existingFlas
 module.exports = {
   generateStudyMaterials,
   regenerateFlashcards,
-  appendFlashcards
+  appendFlashcards,
+  __testables: { parseDelimitedFlashcards }
 };
 

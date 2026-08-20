@@ -145,8 +145,9 @@ export default function FolderDetailPage() {
       setLoading(true)
       setError(null)
       
-      // Get document IDs in this folder
-      const folderDocsResponse = await libraryApi.getFolderDocuments(folderId)
+      // Everything filed under this subject, including anything sitting in its
+      // sub-subjects, so a parent is not shown as empty.
+      const folderDocsResponse = await libraryApi.getFolderDocuments(folderId, true)
       if (!folderDocsResponse.success) {
         throw new Error("Failed to fetch folder documents")
       }
@@ -181,12 +182,21 @@ export default function FolderDetailPage() {
           try {
             const studyResponse = await fetch(`/api/documents/${doc.id}/study-materials`)
             if (studyResponse.ok) {
-              const studyData = await studyResponse.json()
+              const studyResult = await studyResponse.json()
+              // The endpoint answers { success, data }, and counts are the
+              // lengths of the arrays inside it. Reading counts off the
+              // envelope produced 0 for documents that in fact had hundreds
+              // of cards, so every one of them offered to generate again.
+              const studyData = studyResult.data || studyResult
+
+              const flashcards = Array.isArray(studyData.flashcards) ? studyData.flashcards : []
+              const chapterSynopses = Array.isArray(studyData.chapterSynopses) ? studyData.chapterSynopses : []
+
               return {
                 ...doc,
-                flashcardCount: studyData.flashcardCount || 0,
-                synopsisCount: studyData.chapterSynopsisCount || 0,
-                hasCrd: studyData.hasCrd || false,
+                flashcardCount: flashcards.length,
+                synopsisCount: chapterSynopses.length,
+                hasCrd: !!studyData.crd || !!studyData.crd_graph || studyData.metadata?.hasCrd === true,
               }
             }
           } catch (err) {
@@ -382,7 +392,14 @@ export default function FolderDetailPage() {
                         <FileText className="h-5 w-5 text-muted-foreground" />
                       </div>
                       <div>
-                        <CardTitle className="text-lg">{docTitle}</CardTitle>
+                        <CardTitle className="text-lg">
+                          <Link
+                            href={`/upload/documents/${encodeURIComponent(doc.id)}`}
+                            className="hover:underline"
+                          >
+                            {docTitle}
+                          </Link>
+                        </CardTitle>
                         <CardDescription className="text-xs">{docName}</CardDescription>
                       </div>
                     </div>
@@ -448,10 +465,11 @@ export default function FolderDetailPage() {
                     </Button>
                   )}
                   
-                  {/* View Synopsis - goes to Query Module */}
+                  {/* Viewing goes to the document; only generating goes to the
+                      generator. */}
                   {doc.synopsisCount && doc.synopsisCount > 0 ? (
                     <Button asChild variant="outline" size="sm">
-                      <Link href={`/query?docId=${encodeURIComponent(doc.id)}&tab=synopsis`}>
+                      <Link href={`/upload/documents/${encodeURIComponent(doc.id)}?tab=synopsis`}>
                         <FileText className="h-4 w-4 mr-1" />
                         View Synopsis
                       </Link>
@@ -465,9 +483,10 @@ export default function FolderDetailPage() {
                     </Button>
                   )}
                   
-                  {/* View/Discuss Document - goes to Query Module */}
+                  {/* Straight into the discussion with this document loaded,
+                      rather than the module's front page. */}
                   <Button asChild variant="ghost" size="sm">
-                    <Link href={`/query?docId=${encodeURIComponent(doc.id)}`}>
+                    <Link href={`/query/chat?docId=${encodeURIComponent(doc.id)}`}>
                       Discuss
                     </Link>
                   </Button>

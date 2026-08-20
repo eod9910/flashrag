@@ -1,9 +1,11 @@
 "use client"
 
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import { useLibrary } from "@/lib/library-context"
 import { FolderTreeNode } from "@/lib/library-api"
+import { flattenTree, resourceCount } from "@/lib/folder-tree"
+import { FolderIcon } from "@/components/library/folder-icon"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -11,56 +13,15 @@ import {
   Plus,
   Search,
   Folder,
-  FolderOpen,
-  BookOpen,
-  FlaskConical,
-  Calculator,
-  Globe,
-  GraduationCap,
-  Music,
-  Palette,
   Code,
-  Cpu,
-  Heart,
-  Star,
-  Bookmark,
   FileText,
-  Lightbulb,
-  Target,
-  Trophy,
-  Users,
-  Briefcase,
   BookMarked,
   MessageSquare,
   ClipboardList,
   Pencil,
+  CornerDownRight,
 } from "lucide-react"
 import Link from "next/link"
-
-// Icon mapping
-const iconMap: Record<string, React.ComponentType<{ className?: string; style?: React.CSSProperties }>> = {
-  folder: Folder,
-  "folder-open": FolderOpen,
-  book: BookOpen,
-  "book-open": BookOpen,
-  flask: FlaskConical,
-  calculator: Calculator,
-  globe: Globe,
-  "graduation-cap": GraduationCap,
-  music: Music,
-  palette: Palette,
-  code: Code,
-  cpu: Cpu,
-  heart: Heart,
-  star: Star,
-  bookmark: Bookmark,
-  "file-text": FileText,
-  lightbulb: Lightbulb,
-  target: Target,
-  trophy: Trophy,
-  users: Users,
-  briefcase: Briefcase,
-}
 
 export type LibraryCardAction = "flashcards" | "materials" | "discuss" | "code" | "problems"
 
@@ -97,38 +58,53 @@ export function LibraryCardView({
     }
   }
 
-  // Filter folders by search
-  const filteredFolders = searchQuery
-    ? folders.filter(f =>
-        f.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        f.description?.toLowerCase().includes(searchQuery.toLowerCase())
-      )
-    : folders
+  // Searching reaches nested subjects, which are otherwise only visible on
+  // the card of the subject that contains them.
+  const filteredFolders = useMemo(() => {
+    const query = searchQuery.toLowerCase().trim()
+    if (!query) return folders
 
-  // Action button configs
-  const actionButtons: Record<LibraryCardAction, { icon: React.ReactNode; label: string; href: (folderId: string) => string }> = {
+    return flattenTree(folders)
+      .filter(({ folder }) =>
+        folder.name.toLowerCase().includes(query) ||
+        folder.description?.toLowerCase().includes(query)
+      )
+      .map(({ folder }) => folder)
+  }, [folders, searchQuery])
+
+  // Action button configs. The icon is a component rather than an element so
+  // the same action can render full-width on a card and icon-only on a
+  // sub-subject row.
+  const actionButtons: Record<
+    LibraryCardAction,
+    { Icon: React.ComponentType<{ className?: string }>; label: string; href: (folderId: string) => string }
+  > = {
     flashcards: {
-      icon: <BookMarked className="h-4 w-4 mr-1" />,
+      Icon: BookMarked,
       label: "Flashcards",
-      href: (id) => `/study/flashcards?folder=${id}`,
+      // /study/flashcards reads only a docId and cannot open a subject, so this
+      // pointed at a page that could never show the subject's cards.
+      href: (id) => `/study/writing-mode?folder=${id}`,
     },
     materials: {
-      icon: <ClipboardList className="h-4 w-4 mr-1" />,
+      Icon: ClipboardList,
       label: "Materials",
-      href: (id) => `/upload/study-materials?folder=${id}`,
+      // Study materials are generated per document, so a subject opens its
+      // document list rather than the single-document workbench.
+      href: (id) => `/upload/library/${id}`,
     },
     discuss: {
-      icon: <MessageSquare className="h-4 w-4 mr-1" />,
+      Icon: MessageSquare,
       label: "Discuss",
-      href: (id) => `/query?folder=${id}`,
+      href: () => "/query/chat",
     },
     code: {
-      icon: <Code className="h-4 w-4 mr-1" />,
+      Icon: Code,
       label: "Code",
       href: (id) => `/code-learning?folder=${id}`,
     },
     problems: {
-      icon: <Pencil className="h-4 w-4 mr-1" />,
+      Icon: Pencil,
       label: "Problems",
       href: (id) => `/calculator?folder=${id}`,
     },
@@ -191,8 +167,9 @@ export function LibraryCardView({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredFolders.map((folder) => {
-            const IconComponent = iconMap[folder.icon] || FileText
             const isSelected = selectedFolderId === folder.id
+            const children = folder.children || []
+            const total = resourceCount(folder)
             return (
               <Card
                 key={folder.id}
@@ -201,43 +178,114 @@ export function LibraryCardView({
               >
                 <CardHeader className="pb-3">
                   <div className="flex items-center gap-3">
-                    <div
-                      className="h-10 w-10 rounded-lg flex items-center justify-center"
-                      style={{ backgroundColor: folder.color + "20" }}
-                    >
-                      <IconComponent className="h-5 w-5" style={{ color: folder.color }} />
-                    </div>
-                    <CardTitle className="text-xl">{folder.name}</CardTitle>
+                    <FolderIcon icon={folder.icon} color={folder.color} />
+                    <CardTitle className="truncate text-xl">{folder.name}</CardTitle>
                   </div>
                   <CardDescription className="mt-2">
                     {folder.description || "No description"}
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="pb-3">
+                <CardContent className="pb-3 space-y-3">
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
                     <FileText className="h-4 w-4" />
-                    <span>{folder.documentCount || 0} resources</span>
+                    <span>{total} {total === 1 ? "resource" : "resources"}</span>
                   </div>
+
+                  {children.length > 0 && (
+                    <div className="rounded-md border bg-muted/30 p-1">
+                      {children.map((child) => (
+                        <div
+                          key={child.id}
+                          className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-muted"
+                        >
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              handleFolderClick(child)
+                            }}
+                            className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left"
+                          >
+                            <CornerDownRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                            <FolderIcon icon={child.icon} color={child.color} size="sm" />
+                            <span className="truncate">{child.name}</span>
+                            <span className="ml-auto shrink-0 pl-2 text-xs text-muted-foreground">
+                              {resourceCount(child)}
+                            </span>
+                          </button>
+
+                          {/* A sub-subject's own actions. Spanish's flashcards
+                              belong to Spanish, not to the subject holding it. */}
+                          <div className="flex shrink-0 items-center" onClick={(e) => e.stopPropagation()}>
+                            {actions.map((action) => {
+                              const { Icon, label, href } = actionButtons[action]
+                              const empty = action === "flashcards" && resourceCount(child) === 0
+                              return empty ? (
+                                <Button
+                                  key={action}
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-6 w-6"
+                                  disabled
+                                  title={`${label} — nothing in this subject yet`}
+                                >
+                                  <Icon className="h-3.5 w-3.5" />
+                                </Button>
+                              ) : (
+                                <Button key={action} variant="ghost" size="icon" className="h-6 w-6" asChild>
+                                  <Link
+                                    href={href(child.id)}
+                                    aria-label={`${label} for ${child.name}`}
+                                    title={`${label} for ${child.name}`}
+                                  >
+                                    <Icon className="h-3.5 w-3.5" />
+                                  </Link>
+                                </Button>
+                              )
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </CardContent>
-                <CardFooter className="flex flex-wrap gap-2 pt-0">
-                  {actions.map((action) => {
-                    const config = actionButtons[action]
-                    return (
-                      <Button
-                        key={action}
-                        variant="outline"
-                        size="sm"
-                        asChild
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <Link href={config.href(folder.id)}>
-                          {config.icon}
-                          {config.label}
-                        </Link>
-                      </Button>
-                    )
-                  })}
-                </CardFooter>
+                {/* Only a subject with no sub-subjects needs these: once its
+                    children are listed each carries its own, and the parent's
+                    have moved to the header. */}
+                {children.length === 0 && (
+                  <CardFooter className="flex flex-wrap gap-2 pt-0">
+                    {actions.map((action) => {
+                      const { Icon, label, href } = actionButtons[action]
+                      const empty = action === "flashcards" && total === 0
+                      return empty ? (
+                        <Button
+                          key={action}
+                          variant="outline"
+                          size="sm"
+                          disabled
+                          title="Nothing in this subject yet"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <Icon className="h-4 w-4 mr-1" />
+                          {label}
+                        </Button>
+                      ) : (
+                        <Button
+                          key={action}
+                          variant="outline"
+                          size="sm"
+                          asChild
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <Link href={href(folder.id)}>
+                            <Icon className="h-4 w-4 mr-1" />
+                            {label}
+                          </Link>
+                        </Button>
+                      )
+                    })}
+                  </CardFooter>
+                )}
               </Card>
             )
           })}

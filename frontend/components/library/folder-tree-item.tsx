@@ -38,7 +38,7 @@ import {
 import { Button } from "@/components/ui/button";
 
 // Icon mapping
-const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
+const iconMap: Record<string, React.ComponentType<{ className?: string; style?: React.CSSProperties }>> = {
   folder: Folder,
   "folder-open": FolderOpen,
   book: BookOpen,

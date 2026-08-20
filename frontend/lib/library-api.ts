@@ -16,6 +16,8 @@ export interface Folder {
   createdAt: string;
   updatedAt: string;
   documentCount?: number;
+  /** Documents in this folder and everything nested beneath it, without duplicates. */
+  totalDocumentCount?: number;
   childFolderCount?: number;
   children?: FolderTreeNode[];
   path?: string;
@@ -24,6 +26,7 @@ export interface Folder {
 export interface FolderTreeNode extends Folder {
   children: FolderTreeNode[];
   documentCount: number;
+  totalDocumentCount: number;
 }
 
 export interface FolderDocument {
@@ -78,8 +81,13 @@ export const libraryApi = {
     }),
 
   // Document tagging
-  getFolderDocuments: (folderId: string): Promise<{ success: boolean; data: string[] }> =>
-    fetchJSON(`${API_BASE_URL}/library/folders/${folderId}/documents`),
+  getFolderDocuments: (
+    folderId: string,
+    includeDescendants = false
+  ): Promise<{ success: boolean; data: string[] }> =>
+    fetchJSON(
+      `${API_BASE_URL}/library/folders/${folderId}/documents${includeDescendants ? '?includeDescendants=true' : ''}`
+    ),
 
   tagDocument: (folderId: string, documentId: string): Promise<{ success: boolean; message: string; data: FolderDocument }> =>
     fetchJSON(`${API_BASE_URL}/library/folders/${folderId}/documents`, {

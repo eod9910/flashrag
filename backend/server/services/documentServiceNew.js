@@ -10,6 +10,7 @@ const { v4: uuidv4 } = require('uuid');
 const logger = require('../config/logger');
 const doclingService = require('./doclingService');
 const lightragService = require('./LightRAGService'); // Added for direct processing
+const { assessExtraction } = require('./extractionQuality');
 // const { queueDocument, getDocumentStatus } = require('./documentQueue'); // Commented out - Redis not required
 
 // Configuration
@@ -252,6 +253,34 @@ exports.processDocument = async (fileObject, docId = null) => {
       pages: doclingResult.metadata?.num_pages || 0,
       hasTables: doclingResult.metadata?.has_tables || false
     });
+
+    // Docling reports success even when most pages failed to process, so a
+    // conversion has to be judged on what came back rather than on its status.
+    // Storing a near-empty extraction would poison every study material built
+    // from it later, and would do so silently.
+    const quality = assessExtraction({
+      markdown: doclingResult.markdown,
+      metadata: doclingResult.metadata
+    });
+
+    if (!quality.ok) {
+      logger.error(`[DocService] Rejecting Docling output for ${finalDocId}: ${quality.reason}`);
+      const metadataStore = await readMetadataFile();
+      metadataStore[finalDocId] = {
+        ...(metadataStore[finalDocId] || {}),
+        usedDocling: true,
+        doclingStatus: 'failed',
+        doclingMetadata: doclingResult.metadata,
+        status: 'failed',
+        progress: 100,
+        stage: 'docling_extraction_rejected',
+        message: quality.reason,
+        extractionQuality: quality,
+        hasMarkdown: false,
+      };
+      await writeMetadataFile(metadataStore);
+      return { success: false, docId: finalDocId, status: 'failed', error: quality.reason };
+    }
 
     // Step 4: Save markdown content to a separate file for viewing (and fast LightRAG ingest)
     let markdownPath = null;

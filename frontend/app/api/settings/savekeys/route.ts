@@ -1,4 +1,19 @@
 import { NextResponse } from 'next/server';
+import { getBackendUrl } from '@/lib/api-config';
+
+const allowedProviders = new Set(['openai', 'huggingface', 'gemini', 'azure', 'anthropic', 'local']);
+
+function isValidApiKeyEntry(value: unknown) {
+  if (!value || typeof value !== 'object') return false;
+
+  const entry = value as Record<string, unknown>;
+  return (
+    typeof entry.apiKey === 'string' &&
+    entry.apiKey.trim().length > 0 &&
+    typeof entry.provider === 'string' &&
+    allowedProviders.has(entry.provider)
+  );
+}
 
 /**
  * API Route: /api/settings/savekeys
@@ -7,9 +22,17 @@ import { NextResponse } from 'next/server';
 export async function POST(request: Request) {
   try {
     const data = await request.json();
+    const entries = Array.isArray(data?.apiKeys) ? data.apiKeys : [data];
+
+    if (!entries.every(isValidApiKeyEntry)) {
+      return NextResponse.json(
+        { error: 'Invalid API key payload' },
+        { status: 400 }
+      );
+    }
     
     // Forward the request to the backend
-    const backendUrl = process.env.BACKEND_URL || 'http://localhost:3001';
+    const backendUrl = getBackendUrl();
     const response = await fetch(`${backendUrl}/api/settings/apikeys`, {
       method: 'POST',
       headers: {

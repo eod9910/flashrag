@@ -1,13 +1,15 @@
 'use client';
 
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-import DrawingCanvas from '@/components/calculator/DrawingCanvas';
+import DrawingCanvas, { DrawingCanvasHandle } from '@/components/calculator/DrawingCanvas';
 import { useToast } from '@/components/ui/use-toast';
 import { CalculationResult } from '@/lib/calculator-api';
+import { apiUrl } from '@/lib/api-config';
+import { toSchoolMath } from '@/lib/math-display-format';
 import {
   ArrowLeft,
   CheckCircle,
@@ -68,13 +70,13 @@ export default function PracticePage() {
   const [currentStrokes, setCurrentStrokes] = useState<Stroke[]>([]);
   const [stats, setStats] = useState({ correct: 0, total: 0 });
   const [showResult, setShowResult] = useState(false);
+  const [recognitionError, setRecognitionError] = useState('');
   const [customMode, setCustomMode] = useState(false);
   const [customExpression, setCustomExpression] = useState('');
   const [showCorrectionInput, setShowCorrectionInput] = useState(false);
   const [correctionText, setCorrectionText] = useState('');
+  const drawingCanvasRef = useRef<DrawingCanvasHandle>(null);
   const { toast } = useToast();
-
-  const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
   // Get next random expression
   const getNextExpression = useCallback(() => {
@@ -85,30 +87,70 @@ export default function PracticePage() {
 
   // Start new practice round
   const startNewRound = useCallback(() => {
+    drawingCanvasRef.current?.clear();
     if (customMode && customExpression.trim()) {
-      setCurrentExpression({ expression: customExpression, display: customExpression });
+      setCurrentExpression({ expression: customExpression, display: toSchoolMath(customExpression) });
     } else {
       setCurrentExpression(getNextExpression());
     }
     setRecognizedResult(null);
+    setCurrentStrokes([]);
     setShowResult(false);
+    setRecognitionError('');
     setShowCorrectionInput(false);
     setCorrectionText('');
   }, [getNextExpression, customMode, customExpression]);
 
   // Handle calculation result from canvas
   const handleCalculationResult = (result: CalculationResult | null, strokes?: Stroke[]) => {
+    if (strokes) {
+      setCurrentStrokes(strokes);
+    }
+
     if (result) {
       setRecognizedResult(result);
-      if (strokes) {
-        setCurrentStrokes(strokes);
-      }
-      setShowResult(true);
+      setRecognitionError(result.error || '');
+    } else {
+      setRecognizedResult(null);
+      setRecognitionError('The recognizer could not read this expression. Use Wrong to enter what you wrote and train it.');
+    }
+
+    setShowResult(true);
+  };
+
+  const recordRecognitionAttempt = async (
+    userConfirmedCorrect: boolean,
+    correctedExpression?: string
+  ) => {
+    try {
+      await fetch(apiUrl('/api/math/learning/attempts'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          source: 'calculator-training-practice',
+          targetExpression: currentExpression.expression,
+          recognized: recognizedResult?.recognized,
+          interpretedExpression: recognizedResult?.expression,
+          correctedExpression,
+          result: recognizedResult?.result,
+          userConfirmedCorrect,
+          usedLearning: recognizedResult?.learning?.usedLearning,
+          learningSource: recognizedResult?.learning?.learningSource,
+          confidence: recognizedResult?.learning?.confidence,
+          metadata: {
+            difficulty,
+            trainingVersion: 'math-recognition-v2',
+          },
+        }),
+      });
+    } catch (err) {
+      console.error('Failed to record recognition attempt:', err);
     }
   };
 
   // Mark as correct
   const handleCorrect = async () => {
+    await recordRecognitionAttempt(true, currentExpression.expression);
     setStats(prev => ({ correct: prev.correct + 1, total: prev.total + 1 }));
     toast({
       title: 'Correct!',
@@ -126,19 +168,30 @@ export default function PracticePage() {
   
   // Save the correction after user confirms/edits
   const handleSaveCorrection = async () => {
+    await recordRecognitionAttempt(false, correctionText.trim());
     setStats(prev => ({ ...prev, total: prev.total + 1 }));
     
     // Save correction
-    if (currentStrokes.length > 0 && recognizedResult && correctionText.trim()) {
+    if (currentStrokes.length > 0 && correctionText.trim()) {
       try {
-        await fetch(`${API_URL}/api/math/corrections`, {
+        await fetch(apiUrl('/api/math/corrections'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            original: recognizedResult.expression,
+            original: recognizedResult?.expression || recognitionError || 'unrecognized',
             corrected: correctionText.trim(),
+            recognized: recognizedResult?.recognized,
+            rawRecognized: recognizedResult?.recognized,
+            interpretedExpression: recognizedResult?.expression,
             strokes: currentStrokes,
-            result: null // Will be calculated by the backend
+            result: recognizedResult?.result,
+            metadata: {
+              source: 'calculator-training-practice',
+              trainingVersion: 'math-recognition-v2',
+              targetExpression: currentExpression.expression,
+              difficulty,
+              correctedAt: new Date().toISOString(),
+            },
           }),
         });
         
@@ -262,7 +315,7 @@ export default function PracticePage() {
             <Input
               value={customExpression}
               onChange={(e) => setCustomExpression(e.target.value)}
-              placeholder="Enter expression (e.g., sqrt(16)+3^2)"
+              placeholder="Enter expression (e.g., √16 + 3²)"
               className="max-w-sm"
             />
             <Button onClick={startNewRound} disabled={!customExpression.trim()}>
@@ -279,18 +332,18 @@ export default function PracticePage() {
         </CardHeader>
         <CardContent>
           <div className="text-4xl font-bold text-center py-4 font-mono">
-            {currentExpression.display}
+            {toSchoolMath(currentExpression.display)}
           </div>
         </CardContent>
       </Card>
 
       {/* Drawing Canvas */}
       <div className="mb-6">
-        <DrawingCanvas onCalculationResult={handleCalculationResult} />
+        <DrawingCanvas ref={drawingCanvasRef} onCalculationResult={handleCalculationResult} />
       </div>
 
       {/* Result and Feedback */}
-      {showResult && recognizedResult && (
+      {showResult && (
         <Card className="mb-6">
           <CardHeader className="pb-2">
             <CardTitle className="text-lg">Recognition Result</CardTitle>
@@ -298,12 +351,32 @@ export default function PracticePage() {
           <CardContent>
             <div className="flex items-center justify-between mb-4">
               <div>
-                <div className="text-lg font-mono">
-                  Recognized: <span className="font-bold">{recognizedResult.expression}</span>
-                </div>
-                <div className="text-sm text-gray-500">
-                  Result: {String(recognizedResult.result)}
-                </div>
+                {recognizedResult ? (
+                  <>
+                    <div className="text-lg font-mono">
+                      Recognized: <span className="font-bold">{toSchoolMath(recognizedResult.expression || recognizedResult.recognized || 'Unreadable')}</span>
+                    </div>
+                    {recognizedResult.recognized && recognizedResult.recognized !== recognizedResult.expression && (
+                      <div className="text-xs text-gray-500">
+                        Raw read: {toSchoolMath(recognizedResult.recognized)}
+                      </div>
+                    )}
+                    {recognizedResult.result !== undefined && recognizedResult.result !== null ? (
+                      <div className="text-sm text-gray-500">
+                        Result: {toSchoolMath(recognizedResult.result)}
+                      </div>
+                    ) : null}
+                    {recognitionError ? (
+                      <div className="text-sm text-amber-700 mt-1">
+                        {recognitionError}
+                      </div>
+                    ) : null}
+                  </>
+                ) : (
+                  <div className="text-sm text-amber-700">
+                    {recognitionError || 'The recognizer could not read this expression.'}
+                  </div>
+                )}
               </div>
               
               {!showCorrectionInput && (
@@ -360,7 +433,7 @@ export default function PracticePage() {
                   </div>
                 </div>
                 <p className="text-xs text-gray-400">
-                  Example formats: sqrt(16), 3^2, (2+3)*4, x+5
+                  Example formats: √16, 3², (2 + 3) × 4, x + 5
                 </p>
               </div>
             )}

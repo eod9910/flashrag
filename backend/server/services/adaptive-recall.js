@@ -1,89 +1,271 @@
-class AdaptiveRecallSystem {
-    constructor() {
-        this.defaultK = 0.2;        // Default forgetting rate
-        this.learningRate = 0.1;    // Alpha (α) for k adjustment
-        this.minInterval = 5 * 60;  // Minimum interval in seconds (5 minutes)
-        this.maxInterval = 30 * 24 * 60 * 60; // Maximum interval in seconds (30 days)
-    }
+/**
+ * Adaptive Recall — the canonical scheduling engine for FlashRAG.
+ *
+ * Implements the forgetting-curve model from
+ * `agent-relay/FLASHRAG_PRODUCT_PHILOSOPHY.md` and the Adaptive Recall design:
+ * review each item at the moment predicted retention falls to the target, so
+ * every repetition is paid for at the point of desirable difficulty.
+ *
+ *     R(t) = exp(-(k / S) * t)
+ *
+ * Three quantities are deliberately kept separate, because collapsing them is
+ * what made the previous implementation unstable:
+ *
+ *   k          belongs to the PERSON  - their baseline forgetting rate per day
+ *   stability  belongs to the PAIR    - how well this person holds this item
+ *   difficulty belongs to the ITEM    - how hard the material is intrinsically
+ *
+ * All time is in DAYS. Timestamps crossing the API boundary are epoch ms.
+ */
 
-    // Calculate predicted retention using the forgetting curve
-    calculateRetention(initialRetention, k, timeDelta) {
-        return initialRetention * Math.exp(-k * timeDelta);
-    }
+const DAY_MS = 24 * 60 * 60 * 1000;
 
-    // Update forgetting rate (k) based on observed vs predicted retention
-    updateK(currentK, predictedRetention, observedRetention) {
-        return currentK + this.learningRate * (predictedRetention - observedRetention);
-    }
+const DEFAULTS = {
+  // Baseline forgetting rate per day for a new learner. exp(-0.2) ~= 0.82,
+  // i.e. about 82% retention one day after learning something new.
+  k: 0.2,
 
-    // Calculate next review time based on current retention and k
-    calculateNextReview(k, targetRetention = 0.7) {
-        // Using inverse of forgetting curve to find time when retention hits target
-        const timeDelta = -Math.log(targetRetention) / k;
-        
-        // Ensure interval is within bounds
-        return Math.min(
-            Math.max(timeDelta, this.minInterval),
-            this.maxInterval
-        );
-    }
+  // How fast the person-level k moves per observation. Small on purpose: k is
+  // a property of the learner, not of the last answer.
+  learningRate: 0.05,
 
-    // Process test results and update card metadata
-    processTestResult(card, isCorrect) {
-        const now = Date.now() / 1000; // Current time in seconds
-        const timeDelta = now - (card.lastReview || now);
-        
-        // Initialize card metadata if not exists
-        if (!card.metadata) {
-            card.metadata = {
-                k: this.defaultK,
-                streak: 0,
-                totalReviews: 0,
-                correctReviews: 0,
-                lastReview: now
-            };
-        }
+  // "Point of desirable difficulty" - review when recall is predicted to have
+  // decayed to here. Higher means more frequent, safer, more expensive review.
+  targetRetention: 0.85,
 
-        // Calculate observed and predicted retention
-        const observedRetention = isCorrect ? 1 : 0;
-        const predictedRetention = this.calculateRetention(1, card.metadata.k, timeDelta);
+  // Stability multipliers.
+  stabilityGain: 4.0,
+  lapsePenalty: 0.4,
 
-        // Update card metadata
-        card.metadata.k = this.updateK(card.metadata.k, predictedRetention, observedRetention);
-        card.metadata.streak = isCorrect ? card.metadata.streak + 1 : 0;
-        card.metadata.totalReviews++;
-        card.metadata.correctReviews += isCorrect ? 1 : 0;
-        card.metadata.lastReview = now;
-        card.metadata.nextReview = now + this.calculateNextReview(card.metadata.k);
+  // Stability granted by a correct answer the first time an item is seen.
+  // 1.0 day of stability puts the first real review roughly overnight.
+  initialStability: 1.0,
 
-        return card;
-    }
+  minStability: 0.25,
+  minIntervalDays: 5 / (60 * 24), // 5 minutes
+  maxIntervalDays: 365,
 
-    // Get cards due for review
-    getDueCards(cards) {
-        const now = Date.now() / 1000;
-        return cards.filter(card => {
-            if (!card.metadata || !card.metadata.nextReview) {
-                return true; // New cards are always due
-            }
-            return card.metadata.nextReview <= now;
-        });
-    }
+  // An item whose interval passes this is considered fossilized and moves to
+  // background maintenance rather than active practice.
+  fossilizationDays: 60,
 
-    // Calculate mastery level (0-1) based on review history
-    calculateMastery(card) {
-        if (!card.metadata) return 0;
-        
-        const {streak, totalReviews, correctReviews, k} = card.metadata;
-        const baseScore = correctReviews / Math.max(totalReviews, 1);
-        const streakBonus = Math.min(streak * 0.1, 0.3);
-        const kFactor = Math.exp(-k); // Better k values (lower) give higher scores
+  kBounds: { min: 0.01, max: 2.0 },
+};
 
-        return Math.min(baseScore + streakBonus * kFactor, 1);
-    }
+/**
+ * Fresh per-item memory state.
+ */
+function createItemState(itemId, options = {}) {
+  return {
+    itemId,
+    // 'rule' outranks 'token' when both are due - structural load-bearers first.
+    kind: options.kind === 'rule' ? 'rule' : 'token',
+    // Lower rank means higher frequency / higher priority within a kind.
+    priorityRank: Number.isFinite(options.priorityRank) ? options.priorityRank : 1000,
+    difficulty: clamp(options.difficulty ?? 0.3, 0, 1),
+    stability: options.stability ?? 1.0,
+    reps: 0,
+    lapses: 0,
+    streak: 0,
+    lastReviewedAt: null,
+    nextDueAt: null,
+    fossilized: false,
+  };
 }
 
-// Export for use in other files
-if (typeof module !== 'undefined' && module.exports) {
-    module.exports = AdaptiveRecallSystem;
+/**
+ * Fresh per-user state. `k` is refined by every review the person makes.
+ */
+function createUserState(userId, options = {}) {
+  return {
+    userId,
+    k: clamp(options.k ?? DEFAULTS.k, DEFAULTS.kBounds.min, DEFAULTS.kBounds.max),
+    observations: 0,
+    calibrated: Boolean(options.calibrated),
+  };
 }
+
+/**
+ * Predicted probability of recall right now, in [0, 1].
+ * A never-reviewed item is treated as fully due.
+ */
+function predictedRetention(item, userK, nowMs = Date.now()) {
+  if (!item.lastReviewedAt) return 0;
+
+  const elapsedDays = (nowMs - item.lastReviewedAt) / DAY_MS;
+  if (elapsedDays <= 0) return 1;
+
+  const stability = Math.max(item.stability, DEFAULTS.minStability);
+  return Math.exp(-(userK / stability) * elapsedDays);
+}
+
+/**
+ * Days until predicted retention decays to the target.
+ * Inverse of the decay curve: t = -ln(target) * S / k
+ */
+function intervalDays(item, userK, config = DEFAULTS) {
+  const stability = Math.max(item.stability, config.minStability);
+  const k = clamp(userK, config.kBounds.min, config.kBounds.max);
+  const raw = (-Math.log(config.targetRetention) * stability) / k;
+  return clamp(raw, config.minIntervalDays, config.maxIntervalDays);
+}
+
+/**
+ * Record one review and return the updated item and user state.
+ *
+ * Correct answers grow stability, and grow it more when the review happened at
+ * low predicted retention - recall that was hard to produce is worth more than
+ * recall that was already easy.
+ */
+function review(item, user, outcome) {
+  const {
+    correct,
+    latencyMs = null,
+    nowMs = Date.now(),
+    config = DEFAULTS,
+  } = outcome;
+
+  const retentionAtReview = predictedRetention(item, user.k, nowMs);
+
+  const nextItem = { ...item };
+  const nextUser = { ...user };
+
+  const firstSighting = !item.lastReviewedAt;
+
+  if (correct && firstSighting) {
+    // First time through is a learning step, not a retrieval success: there was
+    // no decay to survive, so it earns a fixed starting stability rather than
+    // the full desirable-difficulty bonus. Otherwise one correct answer on
+    // brand-new material would buy a multi-day gap.
+    nextItem.stability = config.initialStability;
+    nextItem.streak += 1;
+  } else if (correct) {
+    // Desirable difficulty: the closer the item was to being forgotten, the
+    // more this successful recall is worth.
+    const effort = 1 - retentionAtReview;
+    const resistance = 1 - 0.5 * nextItem.difficulty;
+    nextItem.stability = Math.max(
+      config.minStability,
+      nextItem.stability * (1 + config.stabilityGain * effort * resistance)
+    );
+    nextItem.streak += 1;
+    nextItem.difficulty = clamp(nextItem.difficulty - 0.02, 0, 1);
+  } else {
+    nextItem.stability = Math.max(config.minStability, nextItem.stability * config.lapsePenalty);
+    nextItem.streak = 0;
+    nextItem.lapses += 1;
+    nextItem.difficulty = clamp(nextItem.difficulty + 0.1, 0, 1);
+  }
+
+  nextItem.reps += 1;
+  nextItem.lastReviewedAt = nowMs;
+  nextItem.lastLatencyMs = latencyMs;
+
+  const nextIntervalDays = intervalDays(nextItem, nextUser.k, config);
+  nextItem.nextDueAt = nowMs + nextIntervalDays * DAY_MS;
+  nextItem.fossilized = nextIntervalDays >= config.fossilizationDays && nextItem.streak >= 3;
+
+  // Refine the person's forgetting rate. Observed retention is binary for a
+  // single answer, which is noisy - but k aggregates across every item the
+  // person reviews, so the noise averages out. Per-item state absorbs the rest.
+  //
+  // Recalled better than predicted -> the person forgets more slowly -> k falls.
+  if (item.lastReviewedAt) {
+    const observed = correct ? 1 : 0;
+    nextUser.k = clamp(
+      nextUser.k + config.learningRate * (retentionAtReview - observed),
+      config.kBounds.min,
+      config.kBounds.max
+    );
+    nextUser.observations += 1;
+  }
+
+  return { item: nextItem, user: nextUser };
+}
+
+function isDue(item, nowMs = Date.now()) {
+  if (!item.nextDueAt) return true;
+  return item.nextDueAt <= nowMs;
+}
+
+/**
+ * Due items in the order they should be practised.
+ *
+ * Priority order, per the Adaptive Recall design:
+ *   1. rules before tokens - structural load-bearers first
+ *   2. lower priorityRank first - high-frequency material first
+ *   3. most overdue first
+ *
+ * Fossilized items are held back unless nothing else is due, so maintenance
+ * never crowds out active learning.
+ */
+function selectDue(items, nowMs = Date.now(), limit = null) {
+  const due = items.filter((item) => isDue(item, nowMs));
+
+  const active = due.filter((item) => !item.fossilized);
+  const maintenance = due.filter((item) => item.fossilized);
+
+  const order = (a, b) => {
+    if (a.kind !== b.kind) return a.kind === 'rule' ? -1 : 1;
+    if (a.priorityRank !== b.priorityRank) return a.priorityRank - b.priorityRank;
+    const aOverdue = nowMs - (a.nextDueAt ?? 0);
+    const bOverdue = nowMs - (b.nextDueAt ?? 0);
+    return bOverdue - aOverdue;
+  };
+
+  const queue = [...active.sort(order), ...maintenance.sort(order)];
+  return limit ? queue.slice(0, limit) : queue;
+}
+
+/**
+ * Mastery in [0, 1], read off the schedule rather than a raw score: an item you
+ * can leave alone for the fossilization window is one you know.
+ */
+function mastery(item, userK, config = DEFAULTS) {
+  if (!item.lastReviewedAt) return 0;
+  return clamp(intervalDays(item, userK, config) / config.fossilizationDays, 0, 1);
+}
+
+/**
+ * A practice queue plus the numbers a progress view needs.
+ */
+function buildSchedule(items, user, nowMs = Date.now(), limit = null) {
+  const queue = selectDue(items, nowMs, limit);
+
+  return {
+    userId: user.userId,
+    k: user.k,
+    generatedAt: nowMs,
+    dueCount: queue.length,
+    totalItems: items.length,
+    fossilizedCount: items.filter((item) => item.fossilized).length,
+    averageMastery: items.length
+      ? items.reduce((sum, item) => sum + mastery(item, user.k), 0) / items.length
+      : 0,
+    queue: queue.map((item) => ({
+      itemId: item.itemId,
+      kind: item.kind,
+      retention: predictedRetention(item, user.k, nowMs),
+      mastery: mastery(item, user.k),
+      dueSinceMs: item.nextDueAt ? nowMs - item.nextDueAt : null,
+    })),
+  };
+}
+
+function clamp(value, min, max) {
+  return Math.min(Math.max(value, min), max);
+}
+
+module.exports = {
+  DAY_MS,
+  DEFAULTS,
+  createItemState,
+  createUserState,
+  predictedRetention,
+  intervalDays,
+  review,
+  isDue,
+  selectDue,
+  mastery,
+  buildSchedule,
+};

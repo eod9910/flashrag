@@ -1,9 +1,11 @@
 /**
  * API route for chat/conversational queries
- * Used by the discussion AI assistant to query documents via LightRAG
+ * Routes ordinary AI chat to the backend chat service and document-grounded
+ * queries to the LightRAG-backed document service.
  */
 
 import { NextResponse } from 'next/server';
+import { getBackendUrl } from '@/lib/api-config';
 
 export async function POST(request: Request) {
   try {
@@ -33,27 +35,56 @@ export async function POST(request: Request) {
       );
     }
     
-    // Get the backend URL from environment variable or use default
-    const backendUrl = process.env.BACKEND_URL || 'http://localhost:3001';
-    
-    // Build conversation history (excluding the last message as it's the query)
-    const history = messages.slice(0, -1).map((msg: any) => ({
-      role: msg.role,
-      content: msg.content
-    }));
-    
-    // Call the backend RAG query endpoint
-    const response = await fetch(`${backendUrl}/api/services/rag/query`, {
+    const backendUrl = getBackendUrl();
+
+    if (queryType === 'document_query') {
+      const history = messages.slice(0, -1).map((msg: any) => ({
+        role: msg.role,
+        content: msg.content
+      }));
+
+      const response = await fetch(`${backendUrl}/api/services/rag/query`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          query: lastUserMessage.content,
+          history: history,
+          options: {
+            queryType: 'document_query'
+          }
+        }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
+        throw new Error(errorData.error || errorData.details || `Backend error: ${response.statusText}`);
+      }
+
+      const data = await response.json();
+
+      if (!data.success) {
+        throw new Error(data.error || data.details || 'Query failed');
+      }
+
+      return NextResponse.json({
+        success: true,
+        message: {
+          role: 'assistant',
+          content: data.response || data.result || 'No response received from LightRAG'
+        }
+      });
+    }
+
+    const response = await fetch(`${backendUrl}/api/chat`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        query: lastUserMessage.content,
-        history: history,
-        options: {
-          queryType: queryType || 'document_query'
-        }
+        messages,
+        queryType: queryType || 'standard_chat'
       }),
     });
     
@@ -64,18 +95,13 @@ export async function POST(request: Request) {
     
     const data = await response.json();
     
-    // Check if the response is successful
     if (!data.success) {
-      throw new Error(data.error || data.details || 'Query failed');
+      throw new Error(data.error || data.details || 'Chat request failed');
     }
-    
-    // Format the response to match what the component expects
+
     return NextResponse.json({
       success: true,
-      message: {
-        role: 'assistant',
-        content: data.response || data.result || 'No response received from LightRAG'
-      }
+      message: data.message
     });
     
   } catch (error) {

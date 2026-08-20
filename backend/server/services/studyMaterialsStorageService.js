@@ -283,6 +283,82 @@ async function deleteFlashcardsByReference(docId, reference) {
 }
 
 /**
+ * Replace one flashcard.
+ *
+ * Cards carry no identity of their own, so they are addressed by position. The
+ * caller passes the front text it believes is at that position; if the deck has
+ * shifted underneath it the edit is refused rather than applied to the wrong
+ * card.
+ *
+ * @param {string} docId
+ * @param {number} index - Position of the card in the deck
+ * @param {object} card - Replacement fields: front, back, type, difficulty, reference, tags
+ * @param {string} [expectedFront] - Front text the caller last saw at this index
+ * @returns {Promise<{updated: object|null, card: object|null, reason: string|null}>}
+ */
+async function updateFlashcardAt(docId, index, card, expectedFront) {
+  const existing = await getStudyMaterials(docId);
+  if (!existing) return { updated: null, card: null, reason: 'not_found' };
+
+  const cards = Array.isArray(existing.flashcards) ? [...existing.flashcards] : [];
+  if (!Number.isInteger(index) || index < 0 || index >= cards.length) {
+    return { updated: null, card: null, reason: 'out_of_range' };
+  }
+
+  if (typeof expectedFront === 'string' && cards[index]?.front !== expectedFront) {
+    return { updated: null, card: null, reason: 'stale' };
+  }
+
+  const front = String(card?.front ?? '').trim();
+  const back = String(card?.back ?? '').trim();
+  if (!front || !back) return { updated: null, card: null, reason: 'empty' };
+
+  const tags = Array.isArray(card?.tags)
+    ? card.tags.map((t) => String(t).trim()).filter(Boolean)
+    : cards[index].tags;
+
+  const revised = {
+    ...cards[index],
+    front,
+    back,
+    type: String(card?.type ?? cards[index].type ?? '').trim(),
+    difficulty: String(card?.difficulty ?? cards[index].difficulty ?? '').trim(),
+    reference: String(card?.reference ?? cards[index].reference ?? '').trim(),
+    tags,
+  };
+
+  cards[index] = revised;
+  const updated = await updateFlashcards(docId, cards);
+  return { updated, card: revised, reason: null };
+}
+
+/**
+ * Remove one flashcard by position, guarded by the front text the caller saw.
+ *
+ * @param {string} docId
+ * @param {number} index
+ * @param {string} [expectedFront]
+ * @returns {Promise<{updated: object|null, reason: string|null}>}
+ */
+async function deleteFlashcardAt(docId, index, expectedFront) {
+  const existing = await getStudyMaterials(docId);
+  if (!existing) return { updated: null, reason: 'not_found' };
+
+  const cards = Array.isArray(existing.flashcards) ? [...existing.flashcards] : [];
+  if (!Number.isInteger(index) || index < 0 || index >= cards.length) {
+    return { updated: null, reason: 'out_of_range' };
+  }
+
+  if (typeof expectedFront === 'string' && cards[index]?.front !== expectedFront) {
+    return { updated: null, reason: 'stale' };
+  }
+
+  cards.splice(index, 1);
+  const updated = await updateFlashcards(docId, cards);
+  return { updated, reason: null };
+}
+
+/**
  * Append or replace a chapter synopsis (per-chapter, with reference field)
  * @param {string} docId - Document ID
  * @param {object} chapterSynopsis - Synopsis object with a `reference` field
@@ -468,6 +544,8 @@ module.exports = {
   deleteSynopsis,
   deleteFlashcards,
   deleteFlashcardsByReference,
+  updateFlashcardAt,
+  deleteFlashcardAt,
   getAllStudyMaterials,
   // Per-chapter synopsis functions
   appendChapterSynopsis,

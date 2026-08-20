@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { BookOpen, ChevronLeft, Search } from "lucide-react"
 import { SidebarTrigger } from "@/components/ui/sidebar"
+import { useParams } from "next/navigation"
 
 // Sample data for demonstration - organized by subject
 const subjects = [
@@ -175,7 +176,8 @@ const subjects = [
   },
 ]
 
-export default function SubjectPage({ params }: { params: { id: string } }) {
+export default function SubjectPage() {
+  const params = useParams<{ id: string }>()
   const [searchTerm, setSearchTerm] = useState("")
 
   // Find the subject based on the ID from the URL

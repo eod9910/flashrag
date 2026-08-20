@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "strict": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "types": ["node"],
+    "outDir": "../../.checks-build"
+  },
+  "include": [
+    "posed-problem-check.ts",
+    "column-layout-check.ts",
+    "http-json-check.ts",
+    "answer-equivalence-check.ts",
+    "math-exercises-check.ts",
+    "math-display-format-check.ts",
+    "../answer-equivalence.ts",
+    "../http-json.ts",
+    "../posed-problem.ts",
+    "../math-exercises.ts",
+    "../math-display-format.ts",
+    "../column-layout.ts",
+    "../api-config.ts"
+  ]
+}

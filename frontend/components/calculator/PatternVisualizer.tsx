@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { RefreshCw, Eye, EyeOff, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useToast } from '@/components/ui/use-toast';
+import { apiUrl } from '@/lib/api-config';
 
 interface Point {
   x: number;
@@ -38,12 +39,10 @@ export default function PatternVisualizer({ className }: PatternVisualizerProps)
   const [showLabels, setShowLabels] = useState(true);
   const { toast } = useToast();
 
-  const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
-
   const fetchCorrections = async () => {
     setLoading(true);
     try {
-      const response = await fetch(`${API_URL}/api/math/corrections`);
+      const response = await fetch(apiUrl('/api/math/corrections'));
       const data = await response.json();
       
       if (data.success) {

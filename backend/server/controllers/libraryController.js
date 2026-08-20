@@ -125,8 +125,13 @@ exports.updateFolder = async (req, res) => {
     });
   } catch (error) {
     logger.error('[LibraryController] Error updating folder:', error);
-    const status = error.message.includes('not found') || error.message.includes('Cannot') ? 400 : 500;
-    res.status(status).json({ message: 'Failed to update folder', error: error.message });
+    const isRejected = error.message.includes('not found') || error.message.includes('Cannot');
+    // A refused move ("Cannot move folder into its own descendant") is shown to
+    // the person who attempted it, so the reason has to survive as the message.
+    res.status(isRejected ? 400 : 500).json({
+      message: isRejected ? error.message : 'Failed to update folder',
+      error: error.message,
+    });
   }
 };
 
@@ -162,10 +167,12 @@ exports.deleteFolder = async (req, res) => {
 /**
  * GET /api/library/folders/:id/documents
  * Get document IDs in a folder
+ * Query: ?includeDescendants=true to also include documents in nested folders
  */
 exports.getFolderDocuments = async (req, res) => {
   try {
-    const documentIds = await libraryService.getFolderDocuments(req.params.id);
+    const includeDescendants = req.query.includeDescendants === 'true';
+    const documentIds = await libraryService.getFolderDocuments(req.params.id, { includeDescendants });
     res.status(200).json({
       success: true,
       data: documentIds,

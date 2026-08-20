@@ -121,7 +121,7 @@ export default function DocumentUploadWithStatus() {
     formData.append('document', file)
     
     try {
-      const response = await fetch('http://localhost:3001/api/documents/upload', {
+      const response = await fetch('/api/documents/upload', {
         method: 'POST',
         body: formData
       })

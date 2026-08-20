@@ -95,9 +95,12 @@ async function getFolder(folderId) {
   // Get child folder count
   const children = await storage.getChildFolders(folderId);
 
+  const subtreeDocumentIds = await getFolderDocuments(folderId, { includeDescendants: true });
+
   return {
     ...folder,
     documentCount: documentIds.length,
+    totalDocumentCount: subtreeDocumentIds.length,
     childFolderCount: children.length,
   };
 }
@@ -213,10 +216,10 @@ async function getFolderTree(userId = null) {
     ? allFolders.filter(f => f.userId === userId)
     : allFolders;
 
-  // Count documents per folder
-  const docCounts = {};
+  // Documents tagged directly to each folder
+  const docsByFolder = {};
   for (const rel of folderDocuments) {
-    docCounts[rel.folderId] = (docCounts[rel.folderId] || 0) + 1;
+    (docsByFolder[rel.folderId] = docsByFolder[rel.folderId] || new Set()).add(rel.documentId);
   }
 
   // Build tree recursively
@@ -225,13 +228,52 @@ async function getFolderTree(userId = null) {
       .filter(f => f.parentId === parentId)
       .map(f => ({
         ...f,
-        documentCount: docCounts[f.id] || 0,
+        documentCount: docsByFolder[f.id] ? docsByFolder[f.id].size : 0,
         children: buildTree(f.id),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  return buildTree(null);
+  const tree = buildTree(null);
+
+  // A subject holds whatever its sub-subjects hold: Languages contains
+  // Spanish's documents. Counted as a set of IDs rather than a sum, so a
+  // document tagged to both a subject and its parent is not counted twice.
+  function rollUp(node) {
+    const ids = new Set(docsByFolder[node.id] || []);
+    for (const child of node.children) {
+      for (const id of rollUp(child)) ids.add(id);
+    }
+    node.totalDocumentCount = ids.size;
+    return ids;
+  }
+  tree.forEach(rollUp);
+
+  return tree;
+}
+
+/**
+ * A folder's ID plus every folder nested beneath it.
+ * @param {string} folderId
+ * @param {Array} allFolders - Pre-read folder list
+ * @returns {Set<string>}
+ */
+function collectSubtreeIds(folderId, allFolders) {
+  const ids = new Set([folderId]);
+  let frontier = [folderId];
+
+  while (frontier.length > 0) {
+    const next = [];
+    for (const folder of allFolders) {
+      if (folder.parentId && frontier.includes(folder.parentId) && !ids.has(folder.id)) {
+        ids.add(folder.id);
+        next.push(folder.id);
+      }
+    }
+    frontier = next;
+  }
+
+  return ids;
 }
 
 /**
@@ -308,10 +350,27 @@ async function getDocumentFolders(documentId) {
 /**
  * Get all documents in a folder (just IDs)
  * @param {string} folderId
- * @returns {Promise<Array>} Array of document IDs
+ * @param {Object} [options]
+ * @param {boolean} [options.includeDescendants=false] - Also return documents
+ *   held by nested folders, so asking a parent subject for its documents
+ *   returns everything under it rather than making it look empty.
+ * @returns {Promise<Array>} Array of document IDs, without duplicates
  */
-async function getFolderDocuments(folderId) {
-  return storage.getDocumentsInFolder(folderId);
+async function getFolderDocuments(folderId, { includeDescendants = false } = {}) {
+  if (!includeDescendants) {
+    return storage.getDocumentsInFolder(folderId);
+  }
+
+  const allFolders = await storage.readFolders();
+  const wanted = collectSubtreeIds(folderId, allFolders);
+  const relations = await storage.readFolderDocuments();
+
+  const documentIds = new Set();
+  for (const rel of relations) {
+    if (wanted.has(rel.folderId)) documentIds.add(rel.documentId);
+  }
+
+  return [...documentIds];
 }
 
 // ============================================================

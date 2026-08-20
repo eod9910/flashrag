@@ -3,6 +3,7 @@
  * Uses local Windows Ink API via backend for free, deterministic recognition
  */
 import { useState, useCallback } from 'react';
+import { apiUrl } from '../api-config';
 
 interface Point {
   x: number;
@@ -34,8 +35,6 @@ interface GradingResult {
   error?: string;
 }
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
-
 export function useWindowsInkRecognition() {
   const [isRecognizing, setIsRecognizing] = useState(false);
   const [lastResult, setLastResult] = useState<RecognitionResult | null>(null);
@@ -50,7 +49,7 @@ export function useWindowsInkRecognition() {
     setError(null);
     
     try {
-      const response = await fetch(`${API_BASE}/api/handwriting/recognize`, {
+      const response = await fetch(apiUrl('/api/handwriting/recognize'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ strokes })
@@ -84,7 +83,7 @@ export function useWindowsInkRecognition() {
     setError(null);
     
     try {
-      const response = await fetch(`${API_BASE}/api/handwriting/grade`, {
+      const response = await fetch(apiUrl('/api/handwriting/grade'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ strokes, expectedAnswer })

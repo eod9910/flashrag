@@ -1,6 +1,6 @@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import Link from "next/link"
-import { Code, BookOpen, BarChart3, FolderOpen, Settings } from "lucide-react"
+import { Code, BookOpen, BarChart3, FolderOpen, Settings, BookMarked } from "lucide-react"
 
 export const metadata = {
   title: "FlashRAG - Code Learning Module",
@@ -39,6 +39,14 @@ export default function CodeLearningLayout({
                   <a className="data-[state=active]:text-primary">
                     <BookOpen className="h-4 w-4" />
                     <span>Exercises</span>
+                  </a>
+                </TabsTrigger>
+              </Link>
+              <Link href="/code-learning/subjects" passHref legacyBehavior>
+                <TabsTrigger value="/code-learning/subjects" className="flex items-center gap-2" asChild>
+                  <a className="data-[state=active]:text-primary">
+                    <BookMarked className="h-4 w-4" />
+                    <span>Subjects</span>
                   </a>
                 </TabsTrigger>
               </Link>

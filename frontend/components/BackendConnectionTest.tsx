@@ -32,7 +32,7 @@ export default function BackendConnectionTest() {
     setError(null);
     
     try {
-      const response = await fetch('http://localhost:3001/api/test');
+      const response = await fetch('/api/test');
       
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
@@ -55,7 +55,7 @@ export default function BackendConnectionTest() {
     setError(null);
     
     try {
-      const response = await fetch('http://localhost:3001/api/test', {
+      const response = await fetch('/api/test', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

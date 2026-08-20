@@ -442,5 +442,10 @@ module.exports = {
   getStoredCrdForHeading,
   deleteStoredCrdForHeading,
   deleteAllCrdsForDocument,
+  // Exported so the newer structure index can be checked against the extractor
+  // that produced the CRD graphs already on disk. If the two ever disagree about
+  // where a chapter starts, stored citation quotes stop being verifiable.
+  extractChapterByHeading,
+  extractH2Headings,
 };
 

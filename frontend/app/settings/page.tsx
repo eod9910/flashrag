@@ -9,21 +9,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useToast } from "@/hooks/use-toast"
-import { useUserSettings, ApiProvider, ApiKeyEntry } from "@/lib/hooks/useUserSettings"
+import { useUserSettings, type ApiProvider, type ApiKeyEntry, type ServiceProviders } from "@/lib/hooks/useUserSettings"
 import { useSearchParams } from "next/navigation"
 import { Trash, Plus, Key } from "lucide-react"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
-
-// Update the ApiKeyEntry interface (should also be updated in useUserSettings.ts)
-export interface ApiKeyEntry {
-  provider: ApiProvider;
-  apiKey: string;
-  isEnabled: boolean;
-  name?: string;
-  model?: string;
-  endpoint?: string;
-  description?: string;
-}
 
 export default function SettingsPage() {
   const { toast } = useToast()
@@ -43,7 +32,7 @@ export default function SettingsPage() {
   const [apiKeys, setApiKeys] = useState<ApiKeyEntry[]>([])
   
   // Service-specific provider mappings
-  const [serviceProviders, setServiceProviders] = useState<Record<string, string>>({
+  const [serviceProviders, setServiceProviders] = useState<ServiceProviders>({
     rag: '',
     embeddings: '',
     handwriting: '',
@@ -169,7 +158,7 @@ export default function SettingsPage() {
   }
   
   // Helper to update a service provider mapping
-  const updateServiceProviderMapping = (service: string, value: string) => {
+  const updateServiceProviderMapping = (service: keyof ServiceProviders, value: string) => {
     // Update local state
     setServiceProviders(prev => ({
       ...prev,

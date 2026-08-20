@@ -7,8 +7,20 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
-import { BookOpen, Brain, Quote, Link as LinkIcon, ChevronLeft, ChevronRight, RotateCw } from "lucide-react"
+import { BookOpen, Brain, Quote, Link as LinkIcon, ChevronLeft, ChevronRight, RotateCw, Pencil, Trash2 } from "lucide-react"
 import axios from 'axios'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog"
+import { FlashcardEditDialog } from "@/components/flashcard-edit-dialog"
 
 interface TocItem {
   heading: string
@@ -20,7 +32,9 @@ interface StudyMaterialsViewerProps {
   flashcardReferenceFilter?: string
   allChapters?: string[]  // All chapter headings from TOC for coverage display
   tocItems?: TocItem[]    // Full TOC items with type info for proper numbering
-  onClose: () => void
+  defaultTab?: "synopsis" | "flashcards"
+  /** Omitted when the viewer is the page rather than a panel inside one. */
+  onClose?: () => void
 }
 
 interface Synopsis {
@@ -126,7 +140,7 @@ interface StudyMaterials {
   }
 }
 
-export function StudyMaterialsViewer({ documentId, flashcardReferenceFilter: initialFilter, allChapters = [], tocItems = [], onClose }: StudyMaterialsViewerProps) {
+export function StudyMaterialsViewer({ documentId, flashcardReferenceFilter: initialFilter, allChapters = [], tocItems = [], defaultTab = "synopsis", onClose }: StudyMaterialsViewerProps) {
   const [materials, setMaterials] = useState<StudyMaterials | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -134,6 +148,8 @@ export function StudyMaterialsViewer({ documentId, flashcardReferenceFilter: ini
   const [showAnswer, setShowAnswer] = useState(false)
   const [flashcardReferenceFilter, setFlashcardReferenceFilter] = useState<string>(initialFilter || "all")
   const [synopsisChapterFilter, setSynopsisChapterFilter] = useState<string>("all")
+  const [isEditingCard, setIsEditingCard] = useState(false)
+  const [cardActionError, setCardActionError] = useState<string | null>(null)
 
   // Build a map of heading -> {type, chapterNum} for proper numbering
   const tocInfoMap = useMemo(() => {
@@ -197,6 +213,23 @@ export function StudyMaterialsViewer({ documentId, flashcardReferenceFilter: ini
     setShowAnswer(!showAnswer)
   }
 
+  const deleteCard = async (deckIndex: number, expectedFront: string) => {
+    setCardActionError(null)
+    try {
+      await axios.delete(
+        `/api/documents/${documentId}/flashcards/${deckIndex}`,
+        { params: { expectedFront } },
+      )
+      // Deleting shifts everything after this card down, so step back if the
+      // deck now ends before where we were standing.
+      setCurrentCardIndex((i) => Math.max(0, i - 1))
+      setShowAnswer(false)
+      await fetchStudyMaterials()
+    } catch (err: any) {
+      setCardActionError(err.response?.data?.message || "That flashcard could not be deleted.")
+    }
+  }
+
   if (isLoading) {
     return (
       <Card className="p-6">
@@ -209,9 +242,11 @@ export function StudyMaterialsViewer({ documentId, flashcardReferenceFilter: ini
     return (
       <Card className="p-6">
         <p className="text-center text-destructive">{error}</p>
-        <div className="flex justify-center mt-4">
-          <Button onClick={onClose}>Close</Button>
-        </div>
+        {onClose && (
+          <div className="flex justify-center mt-4">
+            <Button onClick={onClose}>Close</Button>
+          </div>
+        )}
       </Card>
     )
   }
@@ -231,15 +266,20 @@ export function StudyMaterialsViewer({ documentId, flashcardReferenceFilter: ini
       : allFlashcards.filter((c) => String(c?.reference || "").trim() === flashcardReferenceFilter)
 
   const currentCard = visibleFlashcards[currentCardIndex]
+  // The server addresses cards by position in the whole deck, but the view may
+  // be filtered to one chapter.
+  const currentCardDeckIndex = currentCard ? allFlashcards.indexOf(currentCard) : -1
 
   return (
     <div className="space-y-4">
       <div className="flex justify-between items-center">
         <h2 className="text-2xl font-bold">{materials.metadata.documentTitle}</h2>
-        <Button variant="outline" onClick={onClose}>Close Study Materials</Button>
+        {onClose && (
+          <Button variant="outline" onClick={onClose}>Close Study Materials</Button>
+        )}
       </div>
 
-      <Tabs defaultValue="synopsis" className="w-full">
+      <Tabs defaultValue={defaultTab} className="w-full">
         <TabsList className="grid w-full grid-cols-2">
           <TabsTrigger value="synopsis">
             <BookOpen className="h-4 w-4 mr-2" />
@@ -670,10 +710,71 @@ export function StudyMaterialsViewer({ documentId, flashcardReferenceFilter: ini
                   </Button>
                 </div>
 
-                <Button variant="ghost" size="sm" onClick={flipCard}>
-                  <RotateCw className="h-4 w-4 mr-2" />
-                  Flip Card
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button variant="ghost" size="sm" onClick={flipCard}>
+                    <RotateCw className="h-4 w-4 mr-2" />
+                    Flip Card
+                  </Button>
+
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setIsEditingCard(true)}
+                    disabled={currentCardDeckIndex < 0}
+                  >
+                    <Pencil className="h-4 w-4 mr-2" />
+                    Edit
+                  </Button>
+
+                  <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-destructive hover:text-destructive"
+                        disabled={currentCardDeckIndex < 0}
+                      >
+                        <Trash2 className="h-4 w-4 mr-2" />
+                        Delete
+                      </Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>Delete this flashcard?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          &ldquo;{currentCard.front}&rdquo; will be removed from this deck.
+                          This cannot be undone.
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                          onClick={() => void deleteCard(currentCardDeckIndex, currentCard.front)}
+                        >
+                          Delete
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
+                </div>
+
+                {cardActionError && (
+                  <p className="text-sm text-destructive">{cardActionError}</p>
+                )}
+
+                {currentCardDeckIndex >= 0 && (
+                  <FlashcardEditDialog
+                    open={isEditingCard}
+                    onOpenChange={setIsEditingCard}
+                    documentId={documentId}
+                    index={currentCardDeckIndex}
+                    card={currentCard}
+                    onSaved={() => {
+                      setShowAnswer(false)
+                      void fetchStudyMaterials()
+                    }}
+                  />
+                )}
               </>
             )}
           </div>

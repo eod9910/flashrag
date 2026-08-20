@@ -6,6 +6,8 @@ const express = require('express');
 const router = express.Router();
 const fs = require('fs');
 const path = require('path');
+const neuralTrainingDataset = require('../services/neuralTrainingDatasetService');
+const neuralModel = require('../services/neuralModelService');
 
 const DATA_DIR = path.join(__dirname, '../../data');
 
@@ -14,8 +16,88 @@ const DATA_FILES = [
   'corrections.json',
   'learned_structures.json',
   'learned_segmentation.json',
-  'learned_symbols.json'
+  'learned_symbols.json',
+  'recognition_metrics.json',
+  'neural_model.json'
 ];
+
+/**
+ * GET /api/training/neural/stats
+ * Show neural dataset readiness without exporting all stroke data.
+ */
+router.get('/neural/stats', (req, res) => {
+  try {
+    res.json({
+      success: true,
+      neural: neuralTrainingDataset.getStats()
+    });
+  } catch (error) {
+    console.error('[Neural Training Stats] Error:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+/**
+ * GET /api/training/neural/dataset
+ * Export model-ready samples for an external neural training runner.
+ */
+router.get('/neural/dataset', (req, res) => {
+  try {
+    const dataset = neuralTrainingDataset.getDataset();
+    res.json({
+      success: true,
+      dataset
+    });
+  } catch (error) {
+    console.error('[Neural Training Dataset] Error:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+/**
+ * GET /api/training/neural/model
+ * Return the saved neural model summary without exposing weights/stroke data.
+ */
+router.get('/neural/model', (req, res) => {
+  try {
+    res.json({
+      success: true,
+      model: neuralModel.getModelSummary()
+    });
+  } catch (error) {
+    console.error('[Neural Model] Error:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+/**
+ * POST /api/training/neural/train
+ * Train the local prototype neural classifier from collected labels.
+ */
+router.post('/neural/train', (req, res) => {
+  try {
+    const model = neuralModel.trainModel();
+    res.json({
+      success: true,
+      model
+    });
+  } catch (error) {
+    console.error('[Neural Training] Error:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
 
 /**
  * GET /api/training/export

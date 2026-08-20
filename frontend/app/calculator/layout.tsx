@@ -1,6 +1,6 @@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import Link from "next/link"
-import { Calculator, BookOpen, BarChart3, Navigation, Settings } from "lucide-react"
+import { Calculator, BookOpen, BarChart3, Navigation, Settings, BookMarked } from "lucide-react"
 
 export const metadata = {
   title: "FlashRAG - Mathematics Module",
@@ -31,6 +31,14 @@ export default function CalculatorLayout({
                   <a className="data-[state=active]:text-primary">
                     <Calculator className="h-4 w-4" />
                     <span>Practice</span>
+                  </a>
+                </TabsTrigger>
+              </Link>
+              <Link href="/calculator/subjects" passHref legacyBehavior>
+                <TabsTrigger value="/calculator/subjects" className="flex items-center gap-2" asChild>
+                  <a className="data-[state=active]:text-primary">
+                    <BookMarked className="h-4 w-4" />
+                    <span>Subjects</span>
                   </a>
                 </TabsTrigger>
               </Link>

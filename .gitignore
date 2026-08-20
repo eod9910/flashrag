@@ -31,6 +31,16 @@ next-env.d.ts
 .flashrag-jobs
 .flashrag-pids.json
 logs/
+frontend/dev-server.log
+frontend/.checks-build/
+
+# Output from locally started dev servers, and scratch captures
+backend-server.log
+backend-server.log.err
+backend/backend-run.log
+backend/backend-run.out.log
+backend/backend-run.err.log
+backend/scratch-sub.png
 
 # Python virtual environments and build artifacts
 **/venv/
@@ -41,6 +51,21 @@ __pycache__/
 # Large/generated local data artifacts
 backend/data/documents/uploads/
 backend/docling-service/venv/
-backend/data/
+backend/data/*
 backend/ink-recognizer/bin/
 backend/ink-recognizer/obj/
+
+# The recognition benchmark is tracked: the prompt set is a spec, and the
+# labelled handwriting samples are the asset that makes recognizer changes
+# measurable. Run results are regenerable, so they stay ignored.
+!backend/data/recognition-benchmark/
+backend/data/recognition-benchmark/results/
+
+# Agent relay generated transcript mirrors and local indexes
+agent-relay/transcripts/codex-live/
+agent-relay/transcripts/cursor-live/
+agent-relay/roles/consultant/transcripts/live/
+.gitnexus/
+.claude/
+CLAUDE.md
+offline-codex-transcripts-*/

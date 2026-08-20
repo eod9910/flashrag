@@ -1,14 +1,8 @@
 "use client"
 
-import { LibraryCardView } from "@/components/library/library-card-view"
+import { DocumentLibraryList } from "@/components/document-library-list"
 
+/** The Library is the uploaded documents. Subjects group them. */
 export default function QueryLibraryPage() {
-  return (
-    <LibraryCardView
-      title="Library"
-      description="Select a subject to start a Socratic discussion or explore content."
-      actions={["discuss", "flashcards", "materials"]}
-      showAddButton={false}
-    />
-  )
-} 
+  return <DocumentLibraryList />
+}

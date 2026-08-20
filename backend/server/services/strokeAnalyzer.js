@@ -189,9 +189,9 @@ function classifySpatialRelation(features) {
   // Relaxed: B can start at roughly same level (topBMinusTopA < 0.1)
   // but must END significantly higher (bottomBMinusBottomA < -0.3)
   const bStartsHigherOrSame = topBMinusTopA < 0.1;
-  const bEndsSignificantlyHigher = bottomBMinusBottomA < -0.3;
-  const bIsSmaller = heightRatioB < 0.6;
-  const bIsToRight = horizontalGap > -0.3; // Allow some overlap
+  const bEndsSignificantlyHigher = bottomBMinusBottomA < -0.2;
+  const bIsSmaller = heightRatioB < 0.8;
+  const bIsToRight = horizontalGap > -0.4; // Allow overlap for compact handwritten exponents
   
   // Primary condition: B ends much higher than A (key indicator of superscript)
   if (bEndsSignificantlyHigher && bIsSmaller && bIsToRight && bStartsHigherOrSame) {
@@ -554,6 +554,29 @@ function detectOperatorSymbols(strokeInfo) {
       }
     }
   }
+
+  // Detect + before / so a digit immediately after plus (for example +3^2)
+  // is not mistaken for a division slash merely because the plus is on its left.
+  for (const h of horizontals) {
+    for (const v of verticals) {
+      if (h.index === v.index) continue;
+      
+      const centerDistX = Math.abs(h.bbox.centerX - v.bbox.centerX);
+      const centerDistY = Math.abs(h.bbox.centerY - v.bbox.centerY);
+      const maxDistX = Math.max(h.bbox.width, v.bbox.width) * 0.4;
+      const maxDistY = Math.max(h.bbox.height, v.bbox.height) * 0.4;
+      
+      if (centerDistX < maxDistX && centerDistY < maxDistY) {
+        console.log(`[StrokeAnalyzer] Found + symbol: strokes ${v.index} and ${h.index}`);
+        operators.push({
+          type: 'plus',
+          indices: [v.index, h.index],
+          centerX: (h.bbox.centerX + v.bbox.centerX) / 2,
+          centerY: (h.bbox.centerY + v.bbox.centerY) / 2
+        });
+      }
+    }
+  }
   
   for (const fs of forwardslashes) {
     if (usedInTimes.has(fs.index)) continue;
@@ -568,9 +591,11 @@ function detectOperatorSymbols(strokeInfo) {
     const slashCenterX = fs.bbox.centerX;
     let hasStrokesLeft = false;
     let hasStrokesRight = false;
+    const usedInOperators = new Set(operators.flatMap(op => op.indices));
     
     for (const s of strokeInfo) {
       if (s.index === fs.index) continue;
+      if (usedInOperators.has(s.index)) continue;
       // Check if this stroke is clearly to the left or right of the slash
       if (s.bbox.maxX < slashCenterX - 10) {
         hasStrokesLeft = true;
@@ -597,6 +622,7 @@ function detectOperatorSymbols(strokeInfo) {
   for (const h of horizontals) {
     for (const v of verticals) {
       if (h.index === v.index) continue;
+      if (operators.some(op => op.type === 'plus' && op.indices.includes(h.index) && op.indices.includes(v.index))) continue;
       
       // Check if they cross (centers are close together)
       const centerDistX = Math.abs(h.bbox.centerX - v.bbox.centerX);
@@ -867,8 +893,8 @@ function analyzeStrokes(strokes) {
       
       // Horizontally: stroke must start after the hook AND end before the bar ends
       const startsAfterHook = other.bbox.minX >= sqrtContentLeft;
-      const endsBeforeBarEnd = other.bbox.maxX <= sqrtContentRight;
-      const isFullyInsideHorizontally = startsAfterHook && endsBeforeBarEnd;
+      const centerUnderBar = other.bbox.centerX <= sqrtContentRight;
+      const isInsideHorizontally = startsAfterHook && centerUnderBar;
       
       // Vertically: stroke should be mostly below the top of the sqrt
       // (the top is the horizontal bar, content is below it)
@@ -876,10 +902,10 @@ function analyzeStrokes(strokes) {
         other.bbox.minY > sqrt.bbox.minY - 10 &&  // Can be slightly above the bar
         other.bbox.centerY < sqrt.bbox.maxY;       // But center must be inside
       
-      console.log(`[StrokeAnalyzer] Checking stroke ${other.index} inside sqrt: startsAfterHook=${startsAfterHook}, endsBeforeBarEnd=${endsBeforeBarEnd}, vert=${isInsideVertically}`);
+      console.log(`[StrokeAnalyzer] Checking stroke ${other.index} inside sqrt: startsAfterHook=${startsAfterHook}, centerUnderBar=${centerUnderBar}, vert=${isInsideVertically}`);
       console.log(`[StrokeAnalyzer]   stroke: minX=${other.bbox.minX.toFixed(0)}, maxX=${other.bbox.maxX.toFixed(0)} | sqrt zone: ${sqrtContentLeft.toFixed(0)} to ${sqrtContentRight.toFixed(0)}`);
       
-      if (isFullyInsideHorizontally && isInsideVertically) {
+      if (isInsideHorizontally && isInsideVertically) {
         inside.push(other.index);
       }
     }

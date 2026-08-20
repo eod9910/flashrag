@@ -334,12 +334,7 @@ export default function ExerciseDetailPage() {
               <CardContent>
                 <TabsContent value="instructions" className="m-0">
                   <div className="prose prose-sm dark:prose-invert max-w-none">
-                    <div dangerouslySetInnerHTML={{ __html: exercise.instructions.replace(/^#+ (.*?)$/gm, (_, p1) => `<h${_.split(' ')[0].length}>${p1}</h${_.split(' ')[0].length}>`)
-                      .replace(/^(.+)$/gm, '<p>$1</p>')
-                      .replace(/<p>#{1,6} (.*?)<\/p>/g, '$&')
-                      .replace(/<p>(-|\d+\.) (.*?)<\/p>/g, '<li>$2</li>')
-                      .replace(/<li>/g, '<ul><li>').replace(/<\/li>/g, '</li></ul>')
-                      .replace(/<\/ul><ul>/g, '') }} />
+                    <pre className="whitespace-pre-wrap font-sans text-sm leading-6">{exercise.instructions}</pre>
                   </div>
                 </TabsContent>
                 <TabsContent value="code" className="m-0">

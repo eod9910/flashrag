@@ -2,8 +2,9 @@
  * API client for communicating with backend services
  */
 
-// API base URL
-export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
+import { apiUrl } from "./api-config";
+
+export const API_BASE_URL = apiUrl("/api");
 
 // Helper function for fetch with JSON
 export async function fetchJSON(url: string, options: RequestInit = {}) {

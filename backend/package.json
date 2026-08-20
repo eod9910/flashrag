@@ -5,7 +5,13 @@
   "main": "server/server.js",
   "scripts": {
     "start": "cd server && node server.js",
-    "dev": "cd server && nodemon server.js"
+    "dev": "cd server && nodemon server.js",
+    "check:latex": "node server/services/__checks__/latex-to-plain-text-check.js",
+    "check:column": "node server/services/__checks__/column-reading-check.js",
+    "check:glyphs": "node server/services/__checks__/glyph-composer-check.js",
+    "check:extraction": "node server/services/__checks__/extraction-quality-check.js",
+    "check:structure": "node server/services/__checks__/document-structure-check.js",
+    "check:scope": "node server/services/__checks__/document-scope-check.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.18.0",
@@ -20,6 +26,7 @@
     "uuid": "^11.1.0"
   },
   "devDependencies": {
-    "nodemon": "^3.0.1"
+    "nodemon": "^3.0.1",
+    "pngjs": "^7.0.0"
   }
 }

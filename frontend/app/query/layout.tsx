@@ -1,6 +1,6 @@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import Link from "next/link"
-import { Search, MessageSquare, History, BookmarkIcon, BarChart3, FolderOpen, Settings } from "lucide-react"
+import { Search, MessageSquare, History, BookmarkIcon, BarChart3, FolderOpen, Settings, BookMarked } from "lucide-react"
 
 export const metadata = {
   title: "FlashRAG - Query Module",
@@ -47,6 +47,14 @@ export default function QueryLayout({
                   <a className="data-[state=active]:text-primary">
                     <BookmarkIcon className="h-4 w-4" />
                     <span>Saved</span>
+                  </a>
+                </TabsTrigger>
+              </Link>
+              <Link href="/query/subjects" passHref legacyBehavior>
+                <TabsTrigger value="/query/subjects" className="flex items-center gap-2" asChild>
+                  <a className="data-[state=active]:text-primary">
+                    <BookMarked className="h-4 w-4" />
+                    <span>Subjects</span>
                   </a>
                 </TabsTrigger>
               </Link>

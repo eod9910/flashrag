@@ -4,14 +4,8 @@ const nextConfig = {
   // See: https://nextjs.org/docs/app/api-reference/config/next-config-js/allowedDevOrigins
   //
   // If your LAN IP changes, add the new host here.
-  allowedDevOrigins: ['localhost', '127.0.0.1', '192.168.1.236', '192.168.1.236:3000'],
+  allowedDevOrigins: ['localhost'],
 
-  eslint: {
-    ignoreDuringBuilds: true,
-  },
-  typescript: {
-    ignoreBuildErrors: true,
-  },
   images: {
     unoptimized: true,
   },
@@ -30,7 +24,7 @@ const nextConfig = {
     return [
       {
         source: '/api/:path*', // Match any path starting with /api/
-        destination: 'http://localhost:3001/api/:path*', // Proxy to backend on port 3001
+        destination: `${process.env.BACKEND_URL || `http://${process.env.BACKEND_HOST || 'localhost'}:${process.env.BACKEND_PORT || '3001'}`}/api/:path*`,
       },
     ]
   },

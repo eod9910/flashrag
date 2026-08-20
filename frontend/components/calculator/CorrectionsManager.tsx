@@ -16,11 +16,23 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Trash2, RefreshCw, ArrowRight, History } from 'lucide-react';
 import { useToast } from '@/components/ui/use-toast';
+import { apiUrl } from '@/lib/api-config';
+import { toSchoolMath } from '@/lib/math-display-format';
 
 interface Correction {
   id: string;
   original: string;
   corrected: string;
+  rawRecognized?: string;
+  interpretedExpression?: string;
+  schemaVersion?: string;
+  metadata?: {
+    source?: string;
+    trainingVersion?: string;
+  };
+  strokeAnalysis?: {
+    patterns?: Array<{ type?: string }>;
+  } | null;
   result: any;
   timestamp: string;
 }
@@ -32,12 +44,10 @@ export default function CorrectionsManager() {
   const [isDeleting, setIsDeleting] = useState(false);
   const { toast } = useToast();
 
-  const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
-
   const fetchCorrections = async () => {
     setLoading(true);
     try {
-      const response = await fetch(`${API_URL}/api/math/corrections`);
+      const response = await fetch(apiUrl('/api/math/corrections'));
       const data = await response.json();
       
       if (data.success) {
@@ -59,7 +69,7 @@ export default function CorrectionsManager() {
     
     setIsDeleting(true);
     try {
-      const response = await fetch(`${API_URL}/api/math/corrections/${deleteId}`, {
+      const response = await fetch(apiUrl(`/api/math/corrections/${deleteId}`), {
         method: 'DELETE',
       });
       
@@ -142,18 +152,32 @@ export default function CorrectionsManager() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 text-sm">
                         <span className="font-mono text-red-600 line-through truncate max-w-[150px]">
-                          {correction.original}
+                          {toSchoolMath(correction.rawRecognized || correction.original)}
                         </span>
                         <ArrowRight className="h-3 w-3 text-gray-400 flex-shrink-0" />
                         <span className="font-mono text-green-600 truncate max-w-[150px]">
-                          {correction.corrected}
+                          {toSchoolMath(correction.corrected)}
                         </span>
                         <Badge variant="outline" className="text-xs flex-shrink-0">
                           = {String(correction.result)}
                         </Badge>
+                        {correction.schemaVersion === '2.0' && (
+                          <Badge variant="secondary" className="text-xs flex-shrink-0">
+                            v2
+                          </Badge>
+                        )}
                       </div>
+                      {correction.interpretedExpression && correction.interpretedExpression !== correction.rawRecognized && (
+                        <div className="text-xs text-gray-500 mt-1 truncate">
+                          interpreted as {toSchoolMath(correction.interpretedExpression)}
+                        </div>
+                      )}
                       <div className="text-xs text-gray-400 mt-1">
                         {new Date(correction.timestamp).toLocaleString()}
+                        {correction.metadata?.source ? ` · ${correction.metadata.source}` : ''}
+                        {correction.strokeAnalysis?.patterns?.length
+                          ? ` · ${correction.strokeAnalysis.patterns.length} pattern${correction.strokeAnalysis.patterns.length === 1 ? '' : 's'}`
+                          : ''}
                       </div>
                     </div>
                     <Button

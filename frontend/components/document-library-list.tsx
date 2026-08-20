@@ -13,7 +13,7 @@ import {
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { AlertCircle, CheckCircle2, Loader2, FileWarning, Trash2, BookMarked, FolderPlus, Check, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, Loader2, FileWarning, Trash2, Sparkles, FolderPlus, Check, X } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
@@ -68,10 +68,10 @@ const formatDate = (dateString: string) => {
 };
 
 // Helper to get badge variant based on status
-const getStatusVariant = (status: DocumentStatus['status']): "default" | "secondary" | "destructive" | "outline" | "success" | null | undefined => {
+const getStatusVariant = (status: DocumentStatus['status']): "default" | "secondary" | "destructive" | "outline" | null | undefined => {
     switch (status) {
         case 'PROCESSED':
-            return "success";
+            return "default";
         case 'FAILED':
             return "destructive";
         case 'PROCESSING':
@@ -277,7 +277,7 @@ export function DocumentLibraryList({ folderId }: DocumentLibraryListProps = {})
             toast({
                 title: "Document Deleted",
                 description: `Successfully deleted ${documentName} from all systems.`,
-                variant: "success",
+                variant: "default",
             });
 
             // Refresh the library and LightRAG status
@@ -374,7 +374,16 @@ export function DocumentLibraryList({ folderId }: DocumentLibraryListProps = {})
                         
                         return (
                         <TableRow key={doc.id}>
-                            <TableCell className="font-medium break-all">{docName}</TableCell>
+                            <TableCell className="font-medium break-all">
+                                {/* The document's name is the way into it: opening
+                                    a document is what this table is for. */}
+                                <Link
+                                    href={`/upload/documents/${encodeURIComponent(doc.id)}`}
+                                    className="hover:underline"
+                                >
+                                    {docName}
+                                </Link>
+                            </TableCell>
                             <TableCell>
                                 <div className="flex items-center gap-2">
                                     {displayStatus === 'PROCESSING' && <Loader2 className="h-3 w-3 animate-spin" />}
@@ -462,10 +471,10 @@ export function DocumentLibraryList({ folderId }: DocumentLibraryListProps = {})
                                         asChild
                                         variant="ghost"
                                         size="icon"
-                                        title="Open study materials"
+                                        title="Generate study materials"
                                     >
                                         <Link href={`/upload/study-materials?docId=${encodeURIComponent(doc.id)}`}>
-                                            <BookMarked className="h-4 w-4" />
+                                            <Sparkles className="h-4 w-4" />
                                         </Link>
                                     </Button>
 

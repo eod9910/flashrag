@@ -1,14 +1,11 @@
 "use client"
 
-import { LibraryCardView } from "@/components/library/library-card-view"
+import { DocumentLibraryList } from "@/components/document-library-list"
 
+/**
+ * The Library is the documents themselves, everywhere in the app. Grouping
+ * those documents into subjects is a separate idea, and lives under Subjects.
+ */
 export default function StudyLibraryPage() {
-  return (
-    <LibraryCardView
-      title="Study Library"
-      description="Select a subject to study flashcards and review materials."
-      actions={["flashcards", "materials"]}
-      showAddButton={false}
-    />
-  )
+  return <DocumentLibraryList />
 }

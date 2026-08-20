@@ -19,7 +19,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { StudyMaterialsViewer } from "@/components/study-materials-viewer"
 
 // Dynamically import SignatureCanvas to avoid SSR issues
-const SignatureCanvas = dynamic(
+const SignatureCanvas = dynamic<any>(
   () => import("react-signature-canvas"),
   { ssr: false }
 )
@@ -363,6 +363,11 @@ export function DiscussionWorkspace({ topic, activeDocument, onDocumentSelect }:
         return matchesSearch;
     });
   }, [libraryDocs, searchQuery]); // Recompute when library or query changes
+
+  const isActiveDocument = useCallback(
+    (docId: string) => Boolean(activeDocument && activeDocument.id === docId),
+    [activeDocument],
+  );
   
   const toggleSplitView = () => {
     setSplitView(!splitView)
@@ -556,25 +561,11 @@ export function DiscussionWorkspace({ topic, activeDocument, onDocumentSelect }:
       );
     }
     if (documentContent) {
-      // Render markdown content with proper styling
       if (contentType?.includes('markdown') || contentType?.startsWith('text/')) {
          return (
             <div className="flex-1 min-h-0 overflow-auto">
               <div className="prose prose-sm dark:prose-invert max-w-none p-6">
-                <div 
-                  className="markdown-content"
-                  dangerouslySetInnerHTML={{ 
-                    __html: documentContent
-                      .replace(/\n\n/g, '</p><p>')
-                      .replace(/\n/g, '<br/>')
-                      .replace(/^(.+)$/, '<p>$1</p>')
-                      .replace(/^# (.+)$/gm, '<h1 class="text-2xl font-bold mt-6 mb-4">$1</h1>')
-                      .replace(/^## (.+)$/gm, '<h2 class="text-xl font-bold mt-5 mb-3">$1</h2>')
-                      .replace(/^### (.+)$/gm, '<h3 class="text-lg font-semibold mt-4 mb-2">$1</h3>')
-                      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-                      .replace(/\*(.+?)\*/g, '<em>$1</em>')
-                  }}
-                />
+                <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-6">{documentContent}</pre>
               </div>
             </div>
           );
@@ -680,7 +671,7 @@ export function DiscussionWorkspace({ topic, activeDocument, onDocumentSelect }:
                       {filteredDocuments.length > 0 ? filteredDocuments.map((doc) => (
                         <li key={doc.id}> {/* Use the actual doc.id */} 
                           <Button
-                            variant={activeDocument?.id === doc.id ? "secondary" : "ghost"}
+                            variant={isActiveDocument(doc.id) ? "secondary" : "ghost"}
                             className={`w-full justify-start h-auto py-2 px-3 text-left ${doc.status !== "PROCESSED" ? "opacity-70" : ""}`}
                             onClick={() => openDocument(doc)}
                           >

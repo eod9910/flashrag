@@ -1,14 +1,8 @@
 "use client"
 
-import { LibraryCardView } from "@/components/library/library-card-view"
+import { DocumentLibraryList } from "@/components/document-library-list"
 
+/** The Library is the uploaded documents. Subjects group them. */
 export default function CalculatorLibraryPage() {
-  return (
-    <LibraryCardView
-      title="Mathematics Library"
-      description="Select a subject to practice mathematics problems and exercises."
-      actions={["flashcards", "materials"]}
-      showAddButton={false}
-    />
-  )
+  return <DocumentLibraryList />
 }

@@ -15,11 +15,21 @@ const handwritingAnalyzer = require('../services/handwriting-analyzer');
 const LightRAGService = require('../services/LightRAGService'); // Use the HTTP API service instead of middleware
 
 // Adaptive Recall Controller Methods
+//
+// The scheduling engine in `services/adaptive-recall` is pure: it maps stored
+// item and user state to a queue. Serving a real schedule therefore requires
+// the review ledger, which is not built yet, so this reports honestly rather
+// than inventing progress.
 exports.getAdaptiveRecallSchedule = (req, res) => {
   try {
     const userId = req.params.userId;
-    const schedule = adaptiveRecall.generateSchedule(userId);
-    res.json(schedule);
+    const user = adaptiveRecall.createUserState(userId);
+
+    res.status(501).json({
+      error: 'Adaptive recall scheduling requires the review ledger, which is not implemented yet.',
+      detail: 'No stored review history exists, so no items can be scheduled.',
+      schedule: adaptiveRecall.buildSchedule([], user),
+    });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
