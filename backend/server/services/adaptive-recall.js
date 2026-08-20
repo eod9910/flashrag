@@ -33,8 +33,10 @@ const DEFAULTS = {
   // decayed to here. Higher means more frequent, safer, more expensive review.
   targetRetention: 0.85,
 
-  // Stability multipliers.
-  stabilityGain: 4.0,
+  // Stability multipliers. `stabilityGain` is not a free parameter: see
+  // `equilibriumStabilityGain` below, which derives it from targetRetention so
+  // the stability loop and the schedule aim at the same success rate.
+  stabilityGain: null,
   lapsePenalty: 0.4,
 
   // Stability granted by a correct answer the first time an item is seen.
@@ -49,8 +51,42 @@ const DEFAULTS = {
   // background maintenance rather than active practice.
   fossilizationDays: 60,
 
-  kBounds: { min: 0.01, max: 2.0 },
+  // The floor binds for people who forget much more slowly than the default;
+  // `scripts/simulate-adaptive-recall.js` measures 0.005 holding such learners
+  // near the target where 0.01 over-studied them at ~90% retention. Below about
+  // 0.002 intervals stretch far enough that retention falls under the target.
+  kBounds: { min: 0.005, max: 2.0 },
 };
+
+/** The difficulty an average item carries, used to normalise the gain below. */
+const NOMINAL_DIFFICULTY = 0.3;
+
+/**
+ * The stability gain that makes the per-item loop agree with the schedule.
+ *
+ * Reviewed on time, a success multiplies stability by
+ * `1 + stabilityGain * effort * resistance` and a lapse multiplies it by
+ * `lapsePenalty`. Stability stops drifting when those cancel in log space:
+ *
+ *     p * ln(gainFactor) + (1 - p) * ln(lapsePenalty) = 0
+ *
+ * so the loop settles wherever that p happens to be. Choosing the gain freely
+ * is therefore choosing a success rate by accident: a gain of 4.0 settles at
+ * 69%, while the schedule aims for 85%. The 16-point gap does not disappear -
+ * `k` integrates it, walks to its bound, and stops describing the learner.
+ *
+ * Solving the same equation for the gain instead pins the loop to the target,
+ * and keeps the two consistent if targetRetention is ever retuned.
+ */
+function equilibriumStabilityGain(config) {
+  const p = config.targetRetention;
+  const requiredLogGain = -((1 - p) / p) * Math.log(config.lapsePenalty);
+  const nominalEffort = 1 - p;
+  const nominalResistance = 1 - 0.5 * NOMINAL_DIFFICULTY;
+  return (Math.exp(requiredLogGain) - 1) / (nominalEffort * nominalResistance);
+}
+
+DEFAULTS.stabilityGain = equilibriumStabilityGain(DEFAULTS);
 
 /**
  * Fresh per-item memory state.
@@ -90,7 +126,8 @@ function createUserState(userId, options = {}) {
  * A never-reviewed item is treated as fully due.
  */
 function predictedRetention(item, userK, nowMs = Date.now()) {
-  if (!item.lastReviewedAt) return 0;
+  // Absence, not falsiness: a timestamp of 0 is a time, not "never".
+  if (item.lastReviewedAt == null) return 0;
 
   const elapsedDays = (nowMs - item.lastReviewedAt) / DAY_MS;
   if (elapsedDays <= 0) return 1;
@@ -130,7 +167,7 @@ function review(item, user, outcome) {
   const nextItem = { ...item };
   const nextUser = { ...user };
 
-  const firstSighting = !item.lastReviewedAt;
+  const firstSighting = item.lastReviewedAt == null;
 
   if (correct && firstSighting) {
     // First time through is a learning step, not a retrieval success: there was
@@ -170,7 +207,7 @@ function review(item, user, outcome) {
   // person reviews, so the noise averages out. Per-item state absorbs the rest.
   //
   // Recalled better than predicted -> the person forgets more slowly -> k falls.
-  if (item.lastReviewedAt) {
+  if (!firstSighting) {
     const observed = correct ? 1 : 0;
     nextUser.k = clamp(
       nextUser.k + config.learningRate * (retentionAtReview - observed),
@@ -184,7 +221,7 @@ function review(item, user, outcome) {
 }
 
 function isDue(item, nowMs = Date.now()) {
-  if (!item.nextDueAt) return true;
+  if (item.nextDueAt == null) return true;
   return item.nextDueAt <= nowMs;
 }
 
@@ -222,7 +259,7 @@ function selectDue(items, nowMs = Date.now(), limit = null) {
  * can leave alone for the fossilization window is one you know.
  */
 function mastery(item, userK, config = DEFAULTS) {
-  if (!item.lastReviewedAt) return 0;
+  if (item.lastReviewedAt == null) return 0;
   return clamp(intervalDays(item, userK, config) / config.fossilizationDays, 0, 1);
 }
 
@@ -230,13 +267,16 @@ function mastery(item, userK, config = DEFAULTS) {
  * A practice queue plus the numbers a progress view needs.
  */
 function buildSchedule(items, user, nowMs = Date.now(), limit = null) {
-  const queue = selectDue(items, nowMs, limit);
+  // The whole backlog, then the page of it to practise now. Counting only the
+  // page would make a limited request report a shrinking backlog as progress.
+  const due = selectDue(items, nowMs);
+  const queue = limit ? due.slice(0, limit) : due;
 
   return {
     userId: user.userId,
     k: user.k,
     generatedAt: nowMs,
-    dueCount: queue.length,
+    dueCount: due.length,
     totalItems: items.length,
     fossilizedCount: items.filter((item) => item.fossilized).length,
     averageMastery: items.length
@@ -259,6 +299,7 @@ function clamp(value, min, max) {
 module.exports = {
   DAY_MS,
   DEFAULTS,
+  equilibriumStabilityGain,
   createItemState,
   createUserState,
   predictedRetention,

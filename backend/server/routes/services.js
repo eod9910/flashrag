@@ -9,6 +9,12 @@ const lightragService = require('../middleware/lightragService');
 
 // Adaptive Recall Routes
 router.get('/adaptive-recall/:userId', serviceController.getAdaptiveRecallSchedule);
+router.get('/adaptive-recall/:userId/items', serviceController.getAdaptiveRecallItems);
+// Declare a deck's items so they enter the queue before their first review
+router.post('/adaptive-recall/:userId/items', serviceController.registerAdaptiveRecallItems);
+// Record one answer, which is what advances stability and the learner's k
+router.post('/adaptive-recall/:userId/review', serviceController.recordAdaptiveRecallReview);
+router.delete('/adaptive-recall/:userId', serviceController.resetAdaptiveRecall);
 
 // AI Tutor Routes
 router.post('/ai-tutor/explain', serviceController.getAIExplanation);

@@ -38,6 +38,7 @@ const trainingDataRoutes = require('./routes/trainingData');
 const libraryRoutes = require('./routes/library');
 const recognitionBenchmarkRoutes = require('./routes/recognitionBenchmark');
 const glyphCaptureRoutes = require('./routes/glyphCapture');
+const competencyRoutes = require('./routes/competency');
 
 // Middleware
 app.use(cors());
@@ -64,6 +65,7 @@ app.use('/api/training', trainingDataRoutes); // Training data export/import
 app.use('/api/library', libraryRoutes); // Virtual file system (folders, document tagging)
 app.use('/api/recognition-benchmark', recognitionBenchmarkRoutes); // Labelled handwriting samples for measuring recognizer accuracy
 app.use('/api/glyphs', glyphCaptureRoutes); // Single handwritten symbols, composed into training data that no public corpus contains
+app.use('/api/competency', competencyRoutes); // Concept graph, competency matrix, per-channel scheduling
 
 // General info endpoint
 app.get('/api/info', (req, res) => {

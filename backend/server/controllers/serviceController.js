@@ -8,29 +8,87 @@
  * - RAG system (using LightRAG)
  */
 
-const adaptiveRecall = require('../services/adaptive-recall');
+const recallLedger = require('../services/adaptiveRecallLedgerService');
 const aiTutor = require('../services/ai-tutor');
 const curriculumGenerator = require('../services/curriculum-generator');
 const handwritingAnalyzer = require('../services/handwriting-analyzer');
+const logger = require('../config/logger');
 const LightRAGService = require('../services/LightRAGService'); // Use the HTTP API service instead of middleware
 
 // Adaptive Recall Controller Methods
 //
 // The scheduling engine in `services/adaptive-recall` is pure: it maps stored
-// item and user state to a queue. Serving a real schedule therefore requires
-// the review ledger, which is not built yet, so this reports honestly rather
-// than inventing progress.
-exports.getAdaptiveRecallSchedule = (req, res) => {
-  try {
-    const userId = req.params.userId;
-    const user = adaptiveRecall.createUserState(userId);
+// item and user state to a queue. `adaptiveRecallLedgerService` holds that
+// state, so a schedule now reflects the learner's real review history.
 
-    res.status(501).json({
-      error: 'Adaptive recall scheduling requires the review ledger, which is not implemented yet.',
-      detail: 'No stored review history exists, so no items can be scheduled.',
-      schedule: adaptiveRecall.buildSchedule([], user),
+exports.getAdaptiveRecallSchedule = async (req, res) => {
+  try {
+    const limit = Number.parseInt(req.query.limit, 10);
+    const schedule = await recallLedger.getSchedule(req.params.userId, {
+      limit: Number.isFinite(limit) && limit > 0 ? limit : null,
     });
+    res.json({ success: true, schedule });
   } catch (error) {
+    logger.error('[ServiceController] Error building adaptive recall schedule:', error);
+    res.status(500).json({ error: error.message });
+  }
+};
+
+exports.getAdaptiveRecallItems = async (req, res) => {
+  try {
+    const items = await recallLedger.getItems(req.params.userId);
+    res.json({ success: true, data: { items, total: items.length } });
+  } catch (error) {
+    logger.error('[ServiceController] Error reading adaptive recall items:', error);
+    res.status(500).json({ error: error.message });
+  }
+};
+
+exports.registerAdaptiveRecallItems = async (req, res) => {
+  try {
+    const { items } = req.body || {};
+    if (!Array.isArray(items)) {
+      return res.status(400).json({ error: 'Expected an `items` array.' });
+    }
+    const result = await recallLedger.registerItems(req.params.userId, items);
+    res.json({ success: true, data: result });
+  } catch (error) {
+    logger.error('[ServiceController] Error registering adaptive recall items:', error);
+    res.status(500).json({ error: error.message });
+  }
+};
+
+exports.recordAdaptiveRecallReview = async (req, res) => {
+  try {
+    const { itemId, correct, latencyMs, kind, priorityRank, difficulty } = req.body || {};
+
+    if (typeof correct !== 'boolean') {
+      return res.status(400).json({ error: 'A review needs a boolean `correct`.' });
+    }
+    if (!itemId) {
+      return res.status(400).json({ error: 'A review needs an `itemId`.' });
+    }
+
+    const result = await recallLedger.recordReview(req.params.userId, itemId, {
+      correct,
+      latencyMs,
+      kind,
+      priorityRank,
+      difficulty,
+    });
+    res.json({ success: true, data: result });
+  } catch (error) {
+    logger.error('[ServiceController] Error recording adaptive recall review:', error);
+    res.status(500).json({ error: error.message });
+  }
+};
+
+exports.resetAdaptiveRecall = async (req, res) => {
+  try {
+    const result = await recallLedger.resetLedger(req.params.userId);
+    res.json({ success: true, data: result });
+  } catch (error) {
+    logger.error('[ServiceController] Error resetting adaptive recall ledger:', error);
     res.status(500).json({ error: error.message });
   }
 };
